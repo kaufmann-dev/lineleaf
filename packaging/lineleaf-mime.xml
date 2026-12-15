@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/jsonl">
+    <comment>JSON Lines table</comment>
+    <acronym>JSONL</acronym>
+    <expanded-acronym>JSON Lines</expanded-acronym>
+    <sub-class-of type="text/plain"/>
+    <alias type="application/x-ndjson"/>
+    <glob pattern="*.jsonl" weight="80"/>
+  </mime-type>
+</mime-info>

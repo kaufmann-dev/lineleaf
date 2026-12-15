@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=LineLeaf
+GenericName=Markdown and Table Editor
+Comment=Fast, minimal Markdown and JSONL table editor and reader
+Exec=lineleaf %f
+Icon=lineleaf
+Categories=Office;TextEditor;Utility;
+Keywords=Markdown;JSONL;JSON Lines;table;notes;editor;reader;
+MimeType=text/markdown;application/jsonl;application/x-ndjson;
+Terminal=false
+StartupNotify=true
+StartupWMClass=lineleaf

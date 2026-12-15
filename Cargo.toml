@@ -1,0 +1,140 @@
+[package]
+name = "lineleaf"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+license = "MIT OR Apache-2.0"
+description = "Fast, minimal Markdown and JSONL table editor and reader"
+repository = "https://github.com/kaufmann-dev/lineleaf"
+authors = ["David Kaufmann"]
+
+[lib]
+name = "lineleaf"
+path = "src/lib.rs"
+
+[[bin]]
+name = "lineleaf"
+path = "src/main.rs"
+
+[dependencies]
+crossbeam-channel = "0.5.15"
+directories = "6.0.0"
+eframe = { version = "0.38.0", default-features = false, features = ["accesskit", "system_fonts", "wayland", "x11", "wgpu_no_default_features"] }
+egui = { version = "0.38.0", default-features = false }
+egui-wgpu = { version = "0.38.0", default-features = false }
+egui_extras = { version = "0.38.0", default-features = false }
+icu_collator = "2.4"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
+indexmap = { version = "2.15", features = ["serde"] }
+merman = { version = "0.12.4", default-features = false, features = ["all-diagrams", "svg", "layout-dagre", "layout-cytoscape", "outlined-svg", "native-fonts"] }
+open = "5.4"
+pollster = "0.4"
+regex = "1.13"
+pulldown-cmark = { version = "0.13.6", default-features = false }
+ratex-layout = "0.1.16"
+ratex-parser = "0.1.16"
+ratex-svg = { version = "0.1.16", features = ["embed-fonts"] }
+ratex-types = "0.1.16"
+resvg = { version = "0.51", default-features = false }
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "wayland"] }
+saphyr-parser = "0.4.1"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["raw_value"] }
+sha2 = "0.11"
+tempfile = "3.27"
+thiserror = "2.0"
+toml = "1.2"
+wgpu = { version = "30.0", default-features = false, features = ["std", "wgsl"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+wgpu = { version = "30.0", default-features = false, features = ["vulkan", "gles"] }
+
+[target.'cfg(windows)'.dependencies]
+wgpu = { version = "30.0", default-features = false, features = ["dx12", "vulkan"] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = { version = "0.1", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { version = "30.0", default-features = false, features = ["metal"] }
+
+[dev-dependencies]
+egui_kittest = { version = "0.38.0", default-features = false, features = ["eframe", "wgpu"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+png = "0.18"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = true
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[lints.rust]
+unsafe_code = "forbid"
+
+# Windows, macOS, Debian and AppImage packages: `cargo packager --release`
+[package.metadata.packager]
+product-name = "LineLeaf"
+identifier = "dev.kaufmann.lineleaf"
+publisher = "David Kaufmann"
+category = "Productivity"
+copyright = "David Kaufmann"
+icons = ["assets/icon.png", "assets/icon.ico", "assets/icon.icns"]
+out-dir = "dist"
+resources = [
+    { src = "packaging/third-party-licenses.txt", target = "third-party-licenses.txt" },
+    { src = "assets/fonts/Inter-OFL.txt", target = "Inter-OFL.txt" },
+    { src = "assets/fonts/JetBrainsMono-OFL.txt", target = "JetBrainsMono-OFL.txt" },
+    { src = "assets/fonts/KaTeX-OFL.txt", target = "KaTeX-OFL.txt" },
+]
+
+[package.metadata.packager.macos]
+# "-" signs without a certificate, which Apple Silicon requires at least.
+signing-identity = "-"
+minimum-system-version = "11.0"
+
+[package.metadata.packager.deb]
+package-name = "lineleaf"
+section = "text"
+desktop-template = "packaging/lineleaf.desktop"
+# The window libraries are loaded at run time, so they are not found automatically.
+depends = [
+    "libc6", "libgcc-s1", "libegl1", "libvulkan1", "libwayland-client0", "libx11-6", "libx11-xcb1",
+    "libxcursor1", "libxi6", "libxkbcommon0", "libxkbcommon-x11-0", "libxrandr2", "libxfixes3",
+]
+
+[package.metadata.packager.deb.files]
+"packaging/lineleaf-mime.xml" = "/usr/share/mime/packages/lineleaf.xml"
+
+[package.metadata.packager.appimage]
+libs = ["libxkbcommon-x11.so.0", "libxkbcommon.so.0"]
+
+# Fedora and RHEL package: `cargo generate-rpm`
+[package.metadata.generate-rpm]
+assets = [
+    { source = "target/release/lineleaf", dest = "/usr/bin/lineleaf", mode = "755" },
+    { source = "packaging/lineleaf.desktop", dest = "/usr/share/applications/lineleaf.desktop", mode = "644" },
+    { source = "packaging/lineleaf-mime.xml", dest = "/usr/share/mime/packages/lineleaf.xml", mode = "644" },
+    { source = "assets/icon.png", dest = "/usr/share/icons/hicolor/512x512/apps/lineleaf.png", mode = "644" },
+    { source = "packaging/third-party-licenses.txt", dest = "/usr/share/doc/lineleaf/third-party-licenses.txt", mode = "644", doc = true },
+    { source = "assets/fonts/*-OFL.txt", dest = "/usr/share/doc/lineleaf/", mode = "644", doc = true },
+]
+
+[package.metadata.generate-rpm.requires]
+libwayland-client = "*"
+libX11 = "*"
+libX11-xcb = "*"
+libXcursor = "*"
+libXfixes = "*"
+libXi = "*"
+libXrandr = "*"
+libxkbcommon = "*"
+libxkbcommon-x11 = "*"
+libglvnd-egl = "*"
+libglvnd-gles = "*"
+vulkan-loader = "*"

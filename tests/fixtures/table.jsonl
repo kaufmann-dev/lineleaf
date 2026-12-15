@@ -1,0 +1,8 @@
+{"name":"Hosting","status":"open","amount":120,"due":"2026-12-15","tags":["web","ops"],"paid":false}
+{"name":"Insurance","status":"open","amount":99.5,"due":"2027-01-31","tags":[],"paid":false}
+{"name":"Rent","status":"paid","amount":1450,"due":"2026-12-01","tags":["home"],"paid":true}
+{"name":"Domain renewal","status":"late","amount":14.99,"due":"2026-11-20","tags":["web"],"paid":false}
+{"name":"Electricity","status":"paid","amount":87.25,"due":"2026-12-05","tags":["home","energy"],"paid":true}
+not a json object
+{"name":"Laptop","status":"open","amount":1789.00,"due":"2027-02-14","tags":["hardware"],"paid":false,"note":"Order in January\nafter the price drop"}
+{"name":"Coffee beans","status":"paid","amount":24.5,"due":"2026-12-10","tags":["office"],"paid":true}
