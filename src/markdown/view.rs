@@ -1,10 +1,14 @@
 //! A Markdown document: reading, editing side by side, saving shortly after typing, and
 //! finding text.
 
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use egui::{Align, FontId, Id, Key, KeyboardShortcut, Layout, Margin, Modifiers, RichText, Ui};
+use egui::{
+    Align, FontId, Key, KeyboardShortcut, Layout, Margin, Modifiers, Rect, RichText, Sense, Stroke,
+    StrokeKind, Ui, pos2, vec2,
+};
 
 use super::editor::{SourceEditor, find_matches};
 use super::links::Target;
@@ -19,6 +23,7 @@ use crate::ui::{self, Icon, SegmentMark, Severity};
 
 const AUTOSAVE: Duration = Duration::from_millis(800);
 const CHECK_INTERVAL: Duration = Duration::from_secs(2);
+const FIND: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::F);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AlertAction {
@@ -27,10 +32,11 @@ enum AlertAction {
     RetryLoad,
 }
 
-struct FindBar {
+/// The toolbar's find field: what to find and which match is current.
+#[derive(Default)]
+struct Search {
     query: String,
     current: usize,
-    focus: bool,
 }
 
 pub struct MarkdownView {
@@ -54,7 +60,7 @@ pub struct MarkdownView {
     reader: Reader,
     editor: SourceEditor,
     visuals: Visuals,
-    find: Option<FindBar>,
+    search: Search,
     last_check: Instant,
 }
 
@@ -96,7 +102,7 @@ impl MarkdownView {
             },
             reader: Reader::default(),
             editor: SourceEditor::default(),
-            find: None,
+            search: Search::default(),
             last_check: Instant::now(),
         }
     }
@@ -250,58 +256,67 @@ impl MarkdownView {
         }
     }
 
+    /// The document's controls in the app's toolbar, added from right to left: find, then the
+    /// view switch. Returns the view the user switched to.
     pub fn toolbar(&mut self, ui: &mut Ui) -> Option<MarkdownMode> {
-        let mut mode = self.mode;
-        let editable = self.writable && !self.conflict;
-        let choices: Vec<(MarkdownMode, &str, SegmentMark, &str)> = if editable {
-            vec![
-                (
-                    MarkdownMode::Read,
-                    "Read",
-                    SegmentMark::Icon(Icon::BookOpen),
-                    "Read the document",
-                ),
-                (
-                    MarkdownMode::Edit,
-                    "Edit",
-                    SegmentMark::Icon(Icon::Pencil),
-                    "Edit the Markdown source",
-                ),
-                (
-                    MarkdownMode::Split,
-                    "Split",
-                    SegmentMark::Icon(Icon::Columns),
-                    "Source and preview side by side",
-                ),
-            ]
+        let focus = ui.input_mut(|input| input.consume_shortcut(&FIND));
+        let total = self.matches().3;
+        let current = self.search.current.min(total.saturating_sub(1));
+        let count = if total == 0 {
+            "0/0".to_owned()
         } else {
-            vec![(
-                MarkdownMode::Read,
-                "Read only",
-                SegmentMark::Icon(Icon::BookOpen),
-                "This file cannot be changed",
-            )]
+            format!("{}/{}", current + 1, total)
         };
-        let changed = ui::layout_segments(ui, &mut mode, &choices);
-        if ui::icon_button(
+        let search = ui::search_field(
             ui,
-            Icon::Search,
-            "Find",
-            self.find.is_some(),
-            "Find in document (Ctrl+F)",
-        )
-        .clicked()
-        {
-            self.toggle_find();
-        }
-        if changed {
-            self.mode = mode;
-            if mode != MarkdownMode::Read {
-                self.editor.focus();
+            &mut self.search.query,
+            "Find in document",
+            Some(&count),
+            true,
+            focus,
+        );
+        if search.changed {
+            self.search.current = 0;
+            ui.ctx().request_repaint();
+            if !search.escaped {
+                self.step_match(0);
             }
-            return Some(mode);
+        } else if let Some(step) = search.step {
+            self.step_match(step);
         }
-        None
+
+        if !self.writable {
+            return None;
+        }
+        let mut mode = self.mode;
+        let choices = [
+            (
+                MarkdownMode::Read,
+                "Read",
+                SegmentMark::Icon(Icon::BookOpen),
+                "Read the document",
+            ),
+            (
+                MarkdownMode::Edit,
+                "Edit",
+                SegmentMark::Icon(Icon::Pencil),
+                "Edit the Markdown source",
+            ),
+            (
+                MarkdownMode::Split,
+                "Split",
+                SegmentMark::Icon(Icon::Columns),
+                "Source and preview side by side",
+            ),
+        ];
+        if !ui::layout_segments(ui, &mut mode, &choices) {
+            return None;
+        }
+        self.mode = mode;
+        if mode != MarkdownMode::Read {
+            self.editor.focus();
+        }
+        Some(mode)
     }
 
     /// Shows the heading with this id once the document is laid out.
@@ -312,31 +327,52 @@ impl MarkdownView {
         self.reader.scroll_to_heading(&self.doc, id);
     }
 
-    pub fn toggle_find(&mut self) {
-        self.find = match self.find.take() {
-            Some(_) => None,
-            None => Some(FindBar {
-                query: String::new(),
-                current: 0,
-                focus: true,
-            }),
+    /// The search in lowercase, its matches in the source, its matches per section of the
+    /// reader, and how many matches the current view shows.
+    fn matches(&self) -> (String, Vec<Range<usize>>, Vec<usize>, usize) {
+        let query = js::trim(&self.search.query).to_lowercase();
+        let source = if self.mode == MarkdownMode::Edit {
+            find_matches(&self.text, &query)
+        } else {
+            Vec::new()
         };
+        let per_section = section_matches(&self.doc, &query);
+        let total = if self.mode == MarkdownMode::Edit {
+            source.len()
+        } else {
+            per_section.iter().sum()
+        };
+        (query, source, per_section, total)
+    }
+
+    /// Moves `step` matches on and shows the match.
+    fn step_match(&mut self, step: isize) {
+        let (_, source, per_section, total) = self.matches();
+        if total == 0 {
+            return;
+        }
+        let current = (self.search.current as isize + step).rem_euclid(total as isize) as usize;
+        self.search.current = current;
+        if self.mode == MarkdownMode::Edit {
+            if let Some(range) = source.get(current) {
+                self.editor.reveal(range.clone());
+            }
+            return;
+        }
+        let mut seen = 0;
+        for (section, count) in per_section.iter().enumerate() {
+            if current < seen + count {
+                self.reader.scroll_to_section(section);
+                break;
+            }
+            seen += count;
+        }
     }
 
     fn handle_keys(&mut self, ui: &mut Ui) {
-        let (find, save) = ui.input_mut(|input| {
-            (
-                input.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::F)),
-                input.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::S)),
-            )
-        });
-        if find {
-            match &mut self.find {
-                Some(bar) => bar.focus = true,
-                None => self.toggle_find(),
-            }
-        }
-        if save {
+        if ui.input_mut(|input| {
+            input.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::S))
+        }) {
             self.save_now();
         }
     }
@@ -346,63 +382,26 @@ impl MarkdownView {
         self.handle_keys(ui);
         self.visuals.begin_frame(ui.ctx());
         if let Some((text, label, action)) = self.alert.clone() {
-            egui::Frame::new()
-                .fill(if action == AlertAction::LoadCurrent {
-                    theme::WARNING_BG
-                } else {
-                    theme::ERROR_BG
-                })
-                .inner_margin(Margin::symmetric(12, 6))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        let severity = if action == AlertAction::LoadCurrent {
-                            Severity::Warning
-                        } else {
-                            Severity::Error
-                        };
-                        ui::status_pill(ui, severity, &text);
-                        if ui::action_button(ui, None, label, false, None).clicked() {
-                            match action {
-                                AlertAction::Retry => {
-                                    self.alert = None;
-                                    self.save_now();
-                                }
-                                AlertAction::LoadCurrent | AlertAction::RetryLoad => {
-                                    self.reload(true)
-                                }
-                            }
-                        }
-                    });
-                });
-            ui::hairline(ui);
+            let severity = if action == AlertAction::LoadCurrent {
+                Severity::Warning
+            } else {
+                Severity::Error
+            };
+            if ui::banner(ui, severity, &text, Some(label), false).action {
+                match action {
+                    AlertAction::Retry => {
+                        self.alert = None;
+                        self.save_now();
+                    }
+                    AlertAction::LoadCurrent | AlertAction::RetryLoad => self.reload(true),
+                }
+            }
         }
 
-        // Search: matches in the reader by section, and in the source by position.
-        let query = self
-            .find
-            .as_ref()
-            .map(|bar| js::trim(&bar.query).to_lowercase())
-            .unwrap_or_default();
-        let source_matches = if self.mode == MarkdownMode::Edit {
-            find_matches(&self.text, &query)
-        } else {
-            Vec::new()
-        };
-        let per_section = section_matches(&self.doc, &query);
-        let total = if self.mode == MarkdownMode::Edit {
-            source_matches.len()
-        } else {
-            per_section.iter().sum()
-        };
-        if self.find.is_some() {
-            self.find_bar(ui, total, &per_section, &source_matches);
-        }
-        let current = self
-            .find
-            .as_ref()
-            .map_or(0, |bar| bar.current.min(total.saturating_sub(1)));
-        let find = self.find.as_ref().map(|_| Find {
+        // Matches in the reader by section, and in the source by position.
+        let (query, source_matches, per_section, total) = self.matches();
+        let current = self.search.current.min(total.saturating_sub(1));
+        let find = (!query.is_empty()).then_some(Find {
             query: &query,
             current,
         });
@@ -505,208 +504,92 @@ impl MarkdownView {
         }
     }
 
-    fn find_bar(
-        &mut self,
-        ui: &mut Ui,
-        total: usize,
-        per_section: &[usize],
-        source: &[std::ops::Range<usize>],
-    ) {
-        let mode = self.mode;
-        let Some(bar) = &mut self.find else { return };
-        let mut close = false;
-        let mut step: Option<isize> = None;
-        egui::Frame::new()
-            .fill(theme::RAISED)
-            .inner_margin(Margin::symmetric(12, 6))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    let field = ui.add(
-                        egui::TextEdit::singleline(&mut bar.query)
-                            .id(Id::unique("markdown-find"))
-                            .hint_text(RichText::new("Find in document").color(theme::MUTED))
-                            .desired_width(240.0)
-                            .margin(Margin::symmetric(8, 5))
-                            .font(FontId::proportional(12.5)),
-                    );
-                    if std::mem::take(&mut bar.focus) {
-                        field.request_focus();
-                    }
-                    if field.changed() {
-                        bar.current = 0;
-                        step = Some(0);
-                    }
-                    if field.has_focus() || field.lost_focus() {
-                        ui.input_mut(|input| {
-                            if input.consume_key(Modifiers::SHIFT, Key::Enter) {
-                                step = Some(-1);
-                            } else if input.consume_key(Modifiers::NONE, Key::Enter) {
-                                step = Some(1);
-                            }
-                            if input.consume_key(Modifiers::NONE, Key::Escape) {
-                                close = true;
-                            }
-                        });
-                        if step.is_some() {
-                            field.request_focus();
-                        }
-                    }
-                    let shown = if total == 0 {
-                        if js::trim(&bar.query).is_empty() {
-                            String::new()
-                        } else {
-                            "No matches".into()
-                        }
-                    } else {
-                        format!("{} of {}", bar.current.min(total - 1) + 1, total)
-                    };
-                    ui.label(
-                        RichText::new(shown)
-                            .font(FontId::monospace(11.5))
-                            .color(theme::MUTED),
-                    );
-                    if ui::icon_button(
-                        ui,
-                        Icon::ChevronUp,
-                        "Previous match",
-                        false,
-                        "Previous match (Shift+Enter)",
-                    )
-                    .clicked()
-                    {
-                        step = Some(-1);
-                    }
-                    if ui::icon_button(
-                        ui,
-                        Icon::ChevronDown,
-                        "Next match",
-                        false,
-                        "Next match (Enter)",
-                    )
-                    .clicked()
-                    {
-                        step = Some(1);
-                    }
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui::icon_button(ui, Icon::Close, "Close find", false, "Close (Esc)")
-                            .clicked()
-                        {
-                            close = true;
-                        }
-                    });
-                });
-            });
-        ui::hairline(ui);
-        if close {
-            self.find = None;
-            return;
-        }
-        let Some(step) = step else { return };
-        if total == 0 {
-            return;
-        }
-        let bar = self.find.as_mut().expect("open");
-        bar.current = (bar.current as isize + step).rem_euclid(total as isize) as usize;
-        let current = bar.current;
-        if mode == MarkdownMode::Edit {
-            if let Some(range) = source.get(current) {
-                self.editor.reveal(range.clone());
-            }
-        } else {
-            let mut seen = 0;
-            for (section, count) in per_section.iter().enumerate() {
-                if current < seen + count {
-                    self.reader.scroll_to_section(section);
-                    break;
-                }
-                seen += count;
-            }
-        }
-    }
-
+    /// The outline: one row per heading, the one being read marked.
     pub fn inspector(&mut self, ui: &mut Ui) {
-        let top = self.reader.top_section;
-        let mut jump = None;
-        ui::inspector_section(
-            ui,
-            "OUTLINE",
-            |_| {},
-            |ui| {
-                if self.doc.outline.is_empty() {
+        ui.add_space(4.0);
+        if self.doc.outline.is_empty() {
+            egui::Frame::new()
+                .inner_margin(Margin::symmetric(12, 6))
+                .show(ui, |ui| {
                     ui.label(RichText::new("No headings").size(12.0).color(theme::MUTED));
-                }
-                let min_level = self
-                    .doc
-                    .outline
-                    .iter()
-                    .map(|heading| heading.level)
-                    .min()
-                    .unwrap_or(1);
-                let current = self
-                    .doc
-                    .outline
-                    .iter()
-                    .rposition(|heading| heading.section <= top);
-                for (index, heading) in self.doc.outline.iter().enumerate() {
-                    let indent = f32::from(heading.level - min_level) * 12.0;
-                    ui.horizontal(|ui| {
-                        ui.add_space(indent);
-                        let selected = current == Some(index);
-                        let text = if heading.text.is_empty() {
-                            "Untitled"
-                        } else {
-                            heading.text.as_str()
-                        };
-                        let label = RichText::new(text).size(12.0).color(if selected {
-                            theme::TEXT
-                        } else {
-                            theme::TEXT_SECONDARY
-                        });
-                        let response = ui.add(
-                            egui::Label::new(label)
-                                .truncate()
-                                .sense(egui::Sense::click()),
-                        );
-                        if response.hovered() {
-                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                        }
-                        if response.clicked() {
-                            jump = Some(heading.section);
-                        }
-                    });
-                }
-            },
-        );
+                });
+            return;
+        }
+        let top = self.reader.top_section;
+        let min_level = self
+            .doc
+            .outline
+            .iter()
+            .map(|heading| heading.level)
+            .min()
+            .unwrap_or(1);
+        let current = self
+            .doc
+            .outline
+            .iter()
+            .rposition(|heading| heading.section <= top);
+        let mut jump = None;
+        ui.spacing_mut().item_spacing.y = 0.0;
+        for (index, heading) in self.doc.outline.iter().enumerate() {
+            let text = if heading.text.is_empty() {
+                "Untitled"
+            } else {
+                heading.text.as_str()
+            };
+            let reading = current == Some(index);
+            let (rect, response) =
+                ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
+            response
+                .widget_info(|| egui::WidgetInfo::selected(egui::Role::Link, true, reading, text));
+            let painter = ui.painter_at(rect);
+            if response.hovered() {
+                painter.rect_filled(rect, 0.0, theme::HOVERED);
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if reading {
+                painter.rect_filled(
+                    Rect::from_min_max(rect.min, pos2(rect.left() + 2.0, rect.bottom())),
+                    0.0,
+                    theme::TEXT,
+                );
+            }
+            if response.has_focus() {
+                painter.rect_stroke(
+                    rect,
+                    0.0,
+                    Stroke::new(2.0, theme::FOCUS),
+                    StrokeKind::Inside,
+                );
+            }
+            let left = 12.0 + f32::from(heading.level - min_level) * 12.0;
+            let color = if reading || response.hovered() {
+                theme::TEXT
+            } else {
+                theme::TEXT_SECONDARY
+            };
+            let mut job = egui::text::LayoutJob::simple_singleline(
+                text.to_owned(),
+                FontId::proportional(12.0),
+                color,
+            );
+            job.wrap =
+                egui::text::TextWrapping::truncate_at_width((rect.width() - left - 8.0).max(20.0));
+            let galley = painter.layout_job(job);
+            painter.galley(
+                pos2(rect.left() + left, rect.center().y - galley.size().y * 0.5),
+                galley,
+                color,
+            );
+            if response.on_hover_text(text).clicked() {
+                jump = Some(heading.section);
+            }
+        }
         if let Some(section) = jump {
             if self.mode == MarkdownMode::Edit {
                 self.mode = MarkdownMode::Split;
             }
             self.reader.scroll_to_section(section);
         }
-        ui.add_space(theme::SPACING);
-        ui::inspector_section(
-            ui,
-            "DOCUMENT",
-            |_| {},
-            |ui| {
-                let words = self.text.split_whitespace().count();
-                ui::info_row(ui, "Words", &js::grouped(words));
-                ui::info_row(ui, "Lines", &js::grouped(self.text.lines().count()));
-                ui::info_row(
-                    ui,
-                    "Size",
-                    &format!(
-                        "{} KiB",
-                        js::decimal((self.text.len() as f64 / 1024.0 * 10.0).round() / 10.0)
-                    ),
-                );
-                ui::info_row(ui, "Line endings", if self.crlf { "CRLF" } else { "LF" });
-                if !self.writable {
-                    ui::info_row(ui, "Access", "Read only");
-                }
-            },
-        );
     }
 
     pub fn status(&mut self, ui: &mut Ui) {

@@ -26,7 +26,7 @@ use super::js;
 use crate::files::{self, Format, LoadError, SaveError, SaveOutcome, Saver, Stamp, Version};
 use crate::settings::Store;
 use crate::theme;
-use crate::ui::{self, Icon, Kind as ButtonKind, Severity};
+use crate::ui::{self, Icon, Kind as ButtonKind, MenuEntry, Severity};
 
 const MAX_COLUMNS: usize = 200;
 const MAX_UNDO: usize = 100;
@@ -48,6 +48,15 @@ const ADD_ROW_HEIGHT: f32 = 34.0;
 const WRAP_LINES: usize = 12;
 const PAD_X: f32 = 12.0;
 const CHECK_INTERVAL: Duration = Duration::from_secs(2);
+const FIND: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::F);
+/// The keys a cell editor handles itself: egui would otherwise take Tab and Esc to move or drop
+/// the focus before the editor sees them, and Esc would save instead of cancel.
+const EDITOR_KEYS: egui::EventFilter = egui::EventFilter {
+    tab: true,
+    horizontal_arrows: true,
+    vertical_arrows: true,
+    escape: true,
+};
 
 fn text_font() -> FontId {
     FontId::proportional(13.0)
@@ -60,12 +69,6 @@ fn header_font() -> FontId {
 }
 fn mono_font() -> FontId {
     FontId::monospace(12.0)
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TableMode {
-    Read,
-    Edit,
 }
 
 /// How a column is shown. It is kept while editing so that a column does not change its look.
@@ -225,7 +228,6 @@ pub struct TableView {
     column_dialog: Option<ColumnDialog>,
     pub show_filters: bool,
     pub wrap: bool,
-    pub mode: TableMode,
     heights: HashMap<u64, f32>,
     heights_for: Vec<f32>,
     last_check: Instant,
@@ -281,13 +283,8 @@ impl TableView {
             selected: None,
             editor: None,
             column_dialog: None,
-            show_filters: true,
+            show_filters: false,
             wrap: false,
-            mode: if loaded.writable {
-                TableMode::Edit
-            } else {
-                TableMode::Read
-            },
             heights: HashMap::new(),
             heights_for: Vec::new(),
             last_check: Instant::now(),
@@ -316,11 +313,6 @@ impl TableView {
         &self.view
     }
 
-    pub fn set_search(&mut self, search: &str) {
-        self.search = search.to_owned();
-        self.update_view();
-    }
-
     pub fn alert(&self) -> Option<&str> {
         self.alert.as_ref().map(|(text, ..)| text.as_str())
     }
@@ -342,7 +334,7 @@ impl TableView {
     }
 
     fn locked(&self) -> bool {
-        self.conflict || self.mode == TableMode::Read || !self.writable
+        self.conflict || !self.writable
     }
 
     fn columns(&self) -> &[String] {
@@ -1138,56 +1130,74 @@ impl TableView {
 
     // Toolbar, inspector and status
 
-    /// The table's controls in the app's toolbar.
+    /// The table's controls in the app's toolbar, added from right to left: search, the filter
+    /// row and wrapping, then undo and redo.
     pub fn toolbar(&mut self, ui: &mut Ui) {
-        let search = ui::text_field(ui, &mut self.search, "Search all columns", 190.0);
-        if search.changed() {
+        let mut focus = false;
+        if self.column_dialog.is_none()
+            && ui.input_mut(|input| input.consume_shortcut(&FIND))
+            && self.finish_editing(false)
+        {
+            focus = true;
+        }
+        let search = ui::search_field(ui, &mut self.search, "Search rows", None, false, focus);
+        if search.changed {
             self.update_view();
         }
-        if self.is_filtered() && ui::action_button(ui, None, "Clear filters", false, None).clicked()
-        {
-            self.clear_filters();
+        if search.escaped && self.selected.is_some() {
+            self.focus_grid = true;
         }
-        ui::separator(ui);
-        let locked = self.locked();
-        ui.add_enabled_ui(!locked && !self.undo.is_empty(), |ui| {
-            if ui::icon_button(ui, Icon::Undo, "Undo", false, "Undo (Ctrl+Z)").clicked() {
-                self.undo();
-            }
-        });
-        ui.add_enabled_ui(!locked && !self.redo.is_empty(), |ui| {
-            if ui::icon_button(ui, Icon::Redo, "Redo", false, "Redo (Ctrl+Shift+Z)").clicked() {
-                self.redo();
-            }
-        });
+
         let active = self
             .filters
             .values()
             .filter(|query| !js::trim(query).is_empty())
             .count();
-        let label = if active > 0 {
-            format!("Filters {active}")
-        } else {
-            "Filters".to_owned()
+        let tooltip = match (self.show_filters, active) {
+            (true, 0) => "Hide the filter row".to_owned(),
+            (false, 0) => "Filter by column".to_owned(),
+            (true, active) => format!("Hide the filter row ({active} active)"),
+            (false, active) => format!("Show the filter row ({active} active)"),
         };
-        if ui::action_button(ui, Some(Icon::Funnel), &label, self.show_filters, None)
-            .on_hover_text("Show or hide the filter row")
-            .clicked()
-        {
+        let filters = ui::icon_button(ui, Icon::Funnel, "Filters", self.show_filters, &tooltip);
+        if active > 0 {
+            ui.painter().circle(
+                filters.rect.right_top() + vec2(-6.0, 6.0),
+                3.5,
+                theme::LINK,
+                Stroke::new(1.5, theme::BACKGROUND),
+            );
+        }
+        if filters.clicked() {
             self.show_filters = !self.show_filters;
         }
-        if ui::action_button(ui, Some(Icon::Wrap), "Wrap text", self.wrap, None)
-            .on_hover_text("Show long text on several lines")
-            .clicked()
-        {
+        let wrap_tooltip = if self.wrap {
+            "Show each row on one line"
+        } else {
+            "Wrap long text"
+        };
+        if ui::icon_button(ui, Icon::Wrap, "Wrap text", self.wrap, wrap_tooltip).clicked() {
             self.wrap = !self.wrap;
             self.heights.clear();
         }
+        ui::separator(ui);
+        let locked = self.locked();
+        ui.add_enabled_ui(!locked && !self.redo.is_empty(), |ui| {
+            if ui::icon_button(ui, Icon::Redo, "Redo", false, "Redo (Ctrl+Shift+Z)").clicked() {
+                self.redo();
+            }
+        });
+        ui.add_enabled_ui(!locked && !self.undo.is_empty(), |ui| {
+            if ui::icon_button(ui, Icon::Undo, "Undo", false, "Undo (Ctrl+Z)").clicked() {
+                self.undo();
+            }
+        });
     }
 
     pub fn status(&mut self, ui: &mut Ui) {
         let total = self.doc.rows.len();
-        let count = if self.is_filtered() {
+        let filtered = self.is_filtered();
+        let count = if filtered {
             format!(
                 "{} of {}",
                 js::grouped(self.view.len()),
@@ -1201,6 +1211,9 @@ impl TableView {
                 .font(FontId::monospace(11.5))
                 .color(theme::TEXT_SECONDARY),
         );
+        if filtered && ui::micro_action(ui, "Clear filters", "Clear filters").clicked() {
+            self.clear_filters();
+        }
         let mut parts = Vec::new();
         let mut details = Vec::new();
         if !self.doc.skipped.is_empty() {
@@ -1219,23 +1232,6 @@ impl TableView {
                 &format!("{} not shown", parts.join(" and ")),
             )
             .on_hover_text(details.join(" "));
-        }
-        if let Some(stats) = self.selected_stats() {
-            let column = self
-                .selected
-                .as_ref()
-                .map(|position| position.column.clone());
-            ui.label(
-                RichText::new(format!(
-                    "{}  ·  Sum {}  ·  Average {}  ·  {}",
-                    column.unwrap_or_default(),
-                    js::decimal(stats.sum),
-                    js::decimal(stats.average),
-                    plural(stats.count, "value")
-                ))
-                .font(FontId::monospace(11.5))
-                .color(theme::MUTED),
-            );
         }
         if !self.status.is_empty() {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1257,134 +1253,89 @@ impl TableView {
         column_stats(&cells)
     }
 
+    /// The selected cell's column: its kind, how full it is, sums and its values.
     pub fn inspector(&mut self, ui: &mut Ui) {
-        let selected = self
-            .selected
-            .as_ref()
-            .map(|position| position.column.clone());
-        if let Some(column) = selected.filter(|column| self.doc.columns.contains(column)) {
-            let kind = self.kind(&column);
-            let cells = self.doc.column_cells(&column);
-            let mut action = None;
-            ui::inspector_section(
-                ui,
-                "COLUMN",
-                |_| {},
-                |ui| {
-                    ui.horizontal(|ui| {
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(&column)
-                                    .font(header_font())
-                                    .color(theme::TEXT),
+        egui::Frame::new()
+            .inner_margin(Margin::symmetric(12, 10))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                let selected = self
+                    .selected
+                    .as_ref()
+                    .map(|position| position.column.clone())
+                    .filter(|column| self.doc.columns.contains(column));
+                let Some(column) = selected else {
+                    ui.label(
+                        RichText::new("Select a cell to see its column here.")
+                            .size(12.0)
+                            .color(theme::MUTED),
+                    );
+                    return;
+                };
+                let kind = self.kind(&column);
+                let cells = self.doc.column_cells(&column);
+                ui.spacing_mut().item_spacing.y = 6.0;
+                ui.horizontal(|ui| {
+                    let badge = ui::badge_width(ui, kind.name()) + 8.0;
+                    ui.allocate_ui_with_layout(
+                        vec2((ui.available_width() - badge).max(40.0), 20.0),
+                        Layout::left_to_right(Align::Center),
+                        |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(&column)
+                                        .font(header_font())
+                                        .color(theme::TEXT),
+                                )
+                                .truncate(),
                             )
-                            .truncate(),
-                        );
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui::format_badge(ui, kind.name());
-                        });
-                    });
-                    let filled = cells.iter().filter(|cell| !is_blank(**cell)).count();
-                    ui::info_row(ui, "Values", &js::grouped(filled));
-                    ui::info_row(ui, "Empty", &js::grouped(cells.len() - filled));
-                    if let Some(stats) = self.selected_stats() {
-                        ui::info_row(ui, "Sum", &js::decimal(stats.sum));
-                        ui::info_row(ui, "Average", &js::decimal(stats.average));
-                    }
-                    let sort = match &self.sort {
-                        Some(sort) if sort.column == column => match sort.direction {
-                            Direction::Ascending => "Ascending",
-                            Direction::Descending => "Descending",
+                            .on_hover_text(&column);
                         },
-                        _ => "None",
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui::format_badge(ui, kind.name());
+                    });
+                });
+                ui.add_space(2.0);
+                let filled = cells.iter().filter(|cell| !is_blank(**cell)).count();
+                ui::info_row(ui, "Filled", &js::grouped(filled));
+                ui::info_row(ui, "Empty", &js::grouped(cells.len() - filled));
+                if let Some(stats) = self.selected_stats() {
+                    let note = if self.is_filtered() {
+                        " of shown rows"
+                    } else {
+                        ""
                     };
-                    ui::info_row(ui, "Sort", sort);
-                },
-            );
-            if kind == Kind::Choice || kind == Kind::Boolean {
-                ui.add_space(theme::SPACING);
-                ui::inspector_section(
-                    ui,
-                    "VALUES",
-                    |_| {},
-                    |ui| {
-                        let hues = self.layouts.get(&column).map(|layout| layout.hues.clone());
-                        for (value, count) in value_counts(&cells) {
-                            ui.horizontal(|ui| {
-                                if kind == Kind::Choice {
-                                    let hue = hues
-                                        .as_ref()
-                                        .and_then(|hues| hues.get(&value).copied())
-                                        .unwrap_or_else(|| choice_hue(&value));
-                                    let (fill, text) = theme::choice_colors(hue);
-                                    chip_widget(ui, &value, fill, text);
-                                } else {
-                                    ui.label(RichText::new(&value).size(12.0));
-                                }
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    ui.label(
-                                        RichText::new(js::grouped(count))
-                                            .font(FontId::monospace(11.5))
-                                            .color(theme::MUTED),
-                                    );
-                                });
-                            });
-                        }
-                    },
-                );
-            }
-            if !self.locked() {
-                ui.add_space(theme::SPACING);
-                ui::inspector_section(
-                    ui,
-                    "ACTIONS",
-                    |_| {},
-                    |ui| {
-                        for (label, task) in [
-                            ("Rename…", 0),
-                            ("Insert left…", 1),
-                            ("Insert right…", 2),
-                            ("Fit to content", 3),
-                        ] {
-                            if ui::action_button(ui, None, label, false, None).clicked() {
-                                action = Some(task);
+                    ui::info_row(ui, &format!("Sum{note}"), &js::decimal(stats.sum));
+                    ui::info_row(ui, &format!("Average{note}"), &js::decimal(stats.average));
+                }
+                if kind == Kind::Choice || kind == Kind::Boolean {
+                    ui.add_space(theme::SPACING);
+                    ui.label(RichText::new("VALUES").size(10.5).color(theme::MUTED));
+                    let hues = self.layouts.get(&column).map(|layout| layout.hues.clone());
+                    for (value, count) in value_counts(&cells) {
+                        ui.horizontal(|ui| {
+                            if kind == Kind::Choice {
+                                let hue = hues
+                                    .as_ref()
+                                    .and_then(|hues| hues.get(&value).copied())
+                                    .unwrap_or_else(|| choice_hue(&value));
+                                let (fill, text) = theme::choice_colors(hue);
+                                chip_widget(ui, &value, fill, text);
+                            } else {
+                                ui.label(RichText::new(&value).size(12.0));
                             }
-                        }
-                        if ui::Button::new("Delete column", ButtonKind::Danger)
-                            .show(ui)
-                            .clicked()
-                        {
-                            action = Some(4);
-                        }
-                    },
-                );
-            }
-            match action {
-                Some(0) => self.open_column_dialog(ColumnTask::Rename(column)),
-                Some(1) => self.open_column_dialog(ColumnTask::Add(Place::Before(column))),
-                Some(2) => self.open_column_dialog(ColumnTask::Add(Place::After(column))),
-                Some(3) => self.fit_column(&column, ui.painter()),
-                Some(4) => self.remove_column(&column),
-                _ => {}
-            }
-            ui.add_space(theme::SPACING);
-        }
-        ui::inspector_section(
-            ui,
-            "FILE",
-            |_| {},
-            |ui| {
-                ui::info_row(ui, "Rows", &js::grouped(self.doc.rows.len()));
-                ui::info_row(ui, "Columns", &js::grouped(self.doc.columns.len()));
-                ui::info_row(ui, "Lines", &js::grouped(self.doc.lines.len()));
-                if !self.doc.skipped.is_empty() {
-                    ui::info_row(ui, "Not shown", &plural(self.doc.skipped.len(), "line"));
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.label(
+                                    RichText::new(js::grouped(count))
+                                        .font(FontId::monospace(11.5))
+                                        .color(theme::MUTED),
+                                );
+                            });
+                        });
+                    }
                 }
-                if !self.writable {
-                    ui::info_row(ui, "Access", "Read only");
-                }
-            },
-        );
+            });
     }
 
     fn fit_column(&mut self, column: &str, painter: &Painter) {
@@ -1447,28 +1398,14 @@ impl TableView {
     pub fn show(&mut self, ui: &mut Ui) {
         self.handle_keys(ui);
         if let Some((text, label, action)) = self.alert.clone() {
-            egui::Frame::new()
-                .fill(if action == AlertAction::LoadCurrent {
-                    theme::WARNING_BG
-                } else {
-                    theme::ERROR_BG
-                })
-                .inner_margin(Margin::symmetric(12, 6))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        let severity = if action == AlertAction::LoadCurrent {
-                            Severity::Warning
-                        } else {
-                            Severity::Error
-                        };
-                        ui::status_pill(ui, severity, &text);
-                        if ui::action_button(ui, None, label, false, None).clicked() {
-                            self.run_alert(action);
-                        }
-                    });
-                });
-            ui::hairline(ui);
+            let severity = if action == AlertAction::LoadCurrent {
+                Severity::Warning
+            } else {
+                Severity::Error
+            };
+            if ui::banner(ui, severity, &text, Some(label), false).action {
+                self.run_alert(action);
+            }
         }
         self.sync_layouts();
         self.measure(ui.painter());
@@ -2139,7 +2076,18 @@ impl TableView {
                 },
             );
         }
-        if name.on_hover_text(column).clicked() {
+        name.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ColumnHeader, true, column));
+        if name.secondary_clicked() {
+            actions.push(GridAction::Menu(
+                MenuTarget::Column(column.to_owned()),
+                name.interact_pointer_pos().unwrap_or(name_rect.center()),
+            ));
+        }
+        let name_hovered = name.hovered();
+        if name
+            .on_hover_text(format!("{column}: click to sort, right-click for more"))
+            .clicked()
+        {
             actions.push(GridAction::Sort(column.to_owned()));
         }
         let menu = ui.interact(
@@ -2147,23 +2095,25 @@ impl TableView {
             grid_id.with(("head-menu", index)),
             Sense::click(),
         );
-        if menu.hovered() {
+        let label = format!("{column} column menu");
+        menu.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
+        let open = matches!(&self.menu, Some((MenuTarget::Column(open), _)) if open == column);
+        if menu.hovered() || open {
             painter.rect_filled(menu_rect, theme::RADIUS_SM, theme::HOVERED);
         }
-        ui::paint_icon(
-            &painter,
-            menu_rect.shrink(7.0),
-            Icon::More,
-            if menu.hovered() {
-                theme::TEXT
-            } else {
-                theme::MUTED
-            },
-        );
-        if menu
-            .on_hover_text(format!("{column}, column actions"))
-            .clicked()
-        {
+        if name_hovered || menu.hovered() || open || current {
+            ui::paint_icon(
+                &painter,
+                menu_rect.shrink(7.0),
+                Icon::More,
+                if menu.hovered() || open {
+                    theme::TEXT
+                } else {
+                    theme::MUTED
+                },
+            );
+        }
+        if menu.on_hover_text("Column menu").clicked() {
             actions.push(GridAction::Menu(
                 MenuTarget::Column(column.to_owned()),
                 menu_rect.left_bottom(),
@@ -2239,6 +2189,7 @@ impl TableView {
         let field = rect.shrink2(vec2(5.0, 4.0));
         let mut child = ui.new_child(UiBuilder::new().max_rect(field.intersect(clip)));
         child.set_clip_rect(clip);
+        child.spacing_mut().interact_size.y = field.height();
         if kind == Kind::Choice || kind == Kind::Boolean {
             let cells = self.doc.column_cells(column);
             let counts = value_counts(&cells);
@@ -2280,6 +2231,7 @@ impl TableView {
                 .hint_text(RichText::new("Filter").color(theme::MUTED))
                 .desired_width(field.width())
                 .margin(Margin::symmetric(6, 3))
+                .align(Align2::LEFT_CENTER)
                 .font(FontId::proportional(12.0))
                 .background_color(if active { theme::SELECTED } else { theme::WELL });
             child
@@ -2338,7 +2290,7 @@ impl TableView {
                         .margin(Margin::symmetric(10, 6))
                         .desired_width(area.width())
                         .background_color(theme::WELL)
-                        .lock_focus(true),
+                        .event_filter(EDITOR_KEYS),
                 );
                 ui.painter().rect_stroke(
                     area,
@@ -2378,9 +2330,9 @@ impl TableView {
                     egui::TextEdit::singleline(text)
                         .id(editor_id)
                         .font(FontId::monospace(12.5))
-                        .margin(Margin::symmetric(10, 6))
                         .hint_text(RichText::new("DD.MM.YYYY").color(theme::MUTED))
-                        .frame(egui::Frame::NONE)
+                        .frame(egui::Frame::NONE.inner_margin(Margin::symmetric(10, 6)))
+                        .event_filter(EDITOR_KEYS)
                         .desired_width(field.width()),
                 );
                 ui.painter().rect_stroke(
@@ -2607,114 +2559,88 @@ impl TableView {
             return;
         };
         let locked = self.locked();
-        let mut chosen: Option<MenuItem> = None;
-        let items: Vec<Option<(&str, MenuItem, bool)>> = match &target {
+        let mut items: Vec<(MenuEntry<'_>, Option<MenuItem>)> = Vec::new();
+        let separator = (MenuEntry::Separator, None);
+        match &target {
             MenuTarget::Column(column) => {
-                let sorted = self
+                items.push((
+                    MenuEntry::Action("Sort ascending"),
+                    Some(MenuItem::SortAscending),
+                ));
+                items.push((
+                    MenuEntry::Action("Sort descending"),
+                    Some(MenuItem::SortDescending),
+                ));
+                if self
                     .sort
                     .as_ref()
-                    .is_some_and(|sort| sort.column == *column);
-                let mut items = vec![
-                    Some(("Sort ascending", MenuItem::SortAscending, false)),
-                    Some(("Sort descending", MenuItem::SortDescending, false)),
-                ];
-                if sorted {
-                    items.push(Some(("Clear sort", MenuItem::ClearSort, false)));
+                    .is_some_and(|sort| sort.column == *column)
+                {
+                    items.push((MenuEntry::Action("Clear sort"), Some(MenuItem::ClearSort)));
                 }
-                items.push(Some(("Fit to content", MenuItem::Fit, false)));
+                items.push((MenuEntry::Action("Fit to content"), Some(MenuItem::Fit)));
                 if !locked {
                     items.extend([
-                        None,
-                        Some(("Rename…", MenuItem::Rename, false)),
-                        Some(("Insert left…", MenuItem::InsertLeft, false)),
-                        Some(("Insert right…", MenuItem::InsertRight, false)),
-                        None,
-                        Some(("Delete column", MenuItem::DeleteColumn, true)),
+                        separator,
+                        (MenuEntry::Action("Rename…"), Some(MenuItem::Rename)),
+                        (
+                            MenuEntry::Action("Insert left…"),
+                            Some(MenuItem::InsertLeft),
+                        ),
+                        (
+                            MenuEntry::Action("Insert right…"),
+                            Some(MenuItem::InsertRight),
+                        ),
+                        separator,
+                        (
+                            MenuEntry::Danger("Delete column"),
+                            Some(MenuItem::DeleteColumn),
+                        ),
                     ]);
                 }
-                items
             }
             MenuTarget::Row(_) | MenuTarget::Cell(_) => {
-                let mut items = Vec::new();
                 if let MenuTarget::Cell(_) = &target {
                     if !locked {
-                        items.push(Some(("Edit", MenuItem::Edit, false)));
+                        items.push((MenuEntry::Shortcut("Edit", "Enter"), Some(MenuItem::Edit)));
                     }
-                    items.push(Some(("Copy", MenuItem::Copy, false)));
+                    items.push((MenuEntry::Action("Copy"), Some(MenuItem::Copy)));
                     if !locked {
-                        items.push(Some(("Clear", MenuItem::Clear, false)));
+                        items.push((MenuEntry::Shortcut("Clear", "Del"), Some(MenuItem::Clear)));
+                        items.push(separator);
                     }
-                    items.push(None);
                 }
                 if !locked {
                     items.extend([
-                        Some(("Insert above", MenuItem::InsertAbove, false)),
-                        Some(("Insert below", MenuItem::InsertBelow, false)),
-                        Some(("Duplicate row", MenuItem::Duplicate, false)),
-                        None,
-                        Some(("Delete row", MenuItem::DeleteRow, true)),
+                        (
+                            MenuEntry::Action("Insert row above"),
+                            Some(MenuItem::InsertAbove),
+                        ),
+                        (
+                            MenuEntry::Action("Insert row below"),
+                            Some(MenuItem::InsertBelow),
+                        ),
+                        (
+                            MenuEntry::Action("Duplicate row"),
+                            Some(MenuItem::Duplicate),
+                        ),
+                        separator,
+                        (MenuEntry::Danger("Delete row"), Some(MenuItem::DeleteRow)),
                     ]);
                 }
-                items
             }
-        };
+        }
+        let entries: Vec<MenuEntry<'_>> = items.iter().map(|(entry, _)| *entry).collect();
         let area = egui::Area::new(Id::unique("table-menu"))
             .order(egui::Order::Foreground)
             .fixed_pos(at)
             .constrain(true)
             .show(ui.ctx(), |ui| {
-                egui::Frame::new()
-                    .fill(theme::RAISED)
-                    .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
-                    .corner_radius(theme::RADIUS)
-                    .inner_margin(4.0)
-                    .show(ui, |ui| {
-                        ui.set_min_width(160.0);
-                        ui.spacing_mut().item_spacing.y = 2.0;
-                        for item in &items {
-                            match item {
-                                None => {
-                                    ui::hairline(ui);
-                                }
-                                Some((label, value, danger)) => {
-                                    let color = if *danger { theme::ERROR } else { theme::TEXT };
-                                    let (rect, response) = ui.allocate_exact_size(
-                                        vec2(ui.available_width(), 26.0),
-                                        Sense::click(),
-                                    );
-                                    if response.hovered() {
-                                        ui.painter().rect_filled(
-                                            rect,
-                                            theme::RADIUS_SM,
-                                            if *danger {
-                                                theme::ERROR_BG
-                                            } else {
-                                                theme::HOVERED
-                                            },
-                                        );
-                                    }
-                                    ui.painter().text(
-                                        pos2(rect.left() + 10.0, rect.center().y),
-                                        Align2::LEFT_CENTER,
-                                        *label,
-                                        FontId::proportional(12.5),
-                                        color,
-                                    );
-                                    response.widget_info(|| {
-                                        egui::WidgetInfo::labeled(
-                                            egui::Role::MenuItem,
-                                            true,
-                                            *label,
-                                        )
-                                    });
-                                    if response.clicked() {
-                                        chosen = Some(*value);
-                                    }
-                                }
-                            }
-                        }
-                    });
+                ui::menu_frame()
+                    .show(ui, |ui| ui::menu_items(ui, &entries))
+                    .inner
             });
+        let chosen = area.inner.and_then(|index| items[index].1);
         let escape = ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
         let outside =
             ui.input(|input| input.pointer.any_pressed()) && !area.response.contains_pointer();
@@ -3278,6 +3204,8 @@ fn show_calendar(
                 .corner_radius(theme::RADIUS)
                 .inner_margin(8.0)
                 .show(ui, |ui| {
+                    // Seven days and their gaps; an area is otherwise as wide as its default.
+                    ui.set_width(7.0 * 28.0 + 6.0 * 2.0);
                     let (year, number) = *month;
                     ui.horizontal(|ui| {
                         if ui::sized_icon_button(

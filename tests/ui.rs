@@ -160,11 +160,6 @@ fn table_edits_change_exactly_one_line() {
         app.table().is_some_and(|table| !table.is_dirty())
     });
     assert_eq!(read(path), before);
-
-    harness.state_mut().table_mut().unwrap().set_search("home");
-    harness.run_steps(2);
-    assert_eq!(harness.state().table().unwrap().visible_rows(), [2, 4]);
-    picture(harness, "table-search");
 }
 
 #[test]
@@ -221,4 +216,142 @@ fn crlf_files_keep_their_line_endings() {
             .is_some_and(|view| view.path() == path && !view.is_dirty())
     });
     assert_eq!(read(path), format!("{original}Added.\r\n"));
+}
+
+#[test]
+fn the_start_screen_offers_every_way_in() {
+    let settings = tempfile::tempdir().unwrap();
+    let store = Store::at(settings.path());
+    let mut harness = Harness::builder()
+        .with_size(SIZE)
+        .wgpu()
+        .build_eframe(move |cc| App::new(cc, Vec::new(), Some(store)).unwrap());
+    harness.run_steps(4);
+    for label in [
+        "Open file…",
+        "Open folder…",
+        "New Markdown document…",
+        "New JSONL table…",
+    ] {
+        harness.get_by_label(label);
+    }
+    picture(&mut harness, "start");
+}
+
+#[test]
+fn table_menus_and_filters_keep_to_their_size() {
+    let mut fixture = fixture("table.jsonl");
+    let harness = &mut fixture.harness;
+
+    // The column menu is as wide as its longest entry, not the default area width.
+    harness.get_by_label("name column menu").click();
+    harness.run_steps(2);
+    let item = harness.get_by_label("Delete column").rect();
+    assert!(item.width() < 200.0, "{item:?}");
+    picture(harness, "table-column-menu");
+    harness.key_press(Key::Escape);
+    harness.run_steps(2);
+    assert!(harness.query_by_label("Delete column").is_none());
+
+    // The filter fields stay inside the filter row, above the first row.
+    harness.get_by_label("Filters").click();
+    harness.run_steps(2);
+    let head = harness
+        .get_by_role_and_label(egui::accesskit::Role::ColumnHeader, "name")
+        .rect();
+    let row_top = head.top() + 34.0 + 32.0;
+    for field in harness.get_all_by_role(egui::accesskit::Role::TextInput) {
+        let rect = field.rect();
+        if rect.top() > head.bottom() - 1.0 {
+            assert!(rect.bottom() <= row_top - 2.0, "{rect:?} reaches {row_top}");
+        }
+    }
+    harness
+        .state_mut()
+        .table_mut()
+        .unwrap()
+        .select_cell(0, "status");
+    harness.run_steps(2);
+    harness.key_press(Key::Enter);
+    harness.run_steps(2);
+    picture(harness, "table-choice");
+    harness.key_press(Key::Escape);
+    harness.run_steps(2);
+    harness
+        .state_mut()
+        .table_mut()
+        .unwrap()
+        .select_cell(0, "due");
+    harness.run_steps(2);
+    harness.key_press(Key::Enter);
+    harness.run_steps(2);
+    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowDown);
+    harness.run_steps(2);
+    let day = harness.get_by_label("Next month").rect();
+    assert!(day.right() < 900.0, "the calendar reaches {day:?}");
+    picture(harness, "table-date");
+}
+
+#[test]
+fn escape_cancels_and_tab_keeps_a_cell_edit() {
+    let mut fixture = fixture("table.jsonl");
+    let harness = &mut fixture.harness;
+    harness
+        .state_mut()
+        .table_mut()
+        .unwrap()
+        .select_cell(0, "name");
+    harness.run_steps(2);
+    harness.event(Event::Text("Changed".into()));
+    harness.run_steps(2);
+    assert!(harness.state().table().unwrap().is_editing());
+    harness.key_press(Key::Escape);
+    harness.run_steps(2);
+    let table = harness.state().table().unwrap();
+    assert!(!table.is_editing());
+    assert_eq!(table.document().cell(0, "name").unwrap().text, "Hosting");
+
+    // Tab keeps what was typed and moves on.
+    harness.event(Event::Text("Web hosting".into()));
+    harness.run_steps(2);
+    harness.key_press(Key::Tab);
+    harness.run_steps(2);
+    let table = harness.state().table().unwrap();
+    assert!(!table.is_editing());
+    assert_eq!(
+        table.document().cell(0, "name").unwrap().text,
+        "Web hosting"
+    );
+}
+
+#[test]
+fn ctrl_f_searches_and_escape_clears() {
+    let mut fixture = fixture("table.jsonl");
+    let harness = &mut fixture.harness;
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::F);
+    harness.run_steps(2);
+    harness.event(Event::Text("home".into()));
+    harness.run_steps(2);
+    assert_eq!(harness.state().table().unwrap().visible_rows(), [2, 4]);
+    picture(harness, "table-search");
+    harness.key_press(Key::Escape);
+    harness.run_steps(2);
+    assert_eq!(harness.state().table().unwrap().visible_rows().len(), 7);
+
+    let path = fixture.folder.path().join("sample.md");
+    let harness = &mut fixture.harness;
+    harness.state_mut().open(path);
+    settle(harness);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::F);
+    harness.run_steps(2);
+    harness.event(Event::Text("table".into()));
+    harness.run_steps(3);
+    harness.key_press(Key::Enter);
+    harness.run_steps(3);
+    harness.get_by_label("Next match");
+    picture(harness, "markdown-find");
+    harness.get_by_label("Folder menu").click();
+    harness.run_steps(2);
+    harness.get_by_label("Show hidden files");
+    picture(harness, "folder-menu");
 }

@@ -227,17 +227,21 @@ impl SourceEditor {
                 Frame::new()
                     .inner_margin(Margin::ZERO)
                     .show(ui, |ui| {
-                        let edit = egui::TextEdit::multiline(text)
-                            .id(id)
-                            .font(FontId::monospace(FONT_SIZE))
-                            .frame(Frame::NONE)
-                            .margin(Margin::symmetric(MARGIN.x as i8, MARGIN.y as i8))
-                            .desired_width(f32::INFINITY)
-                            .desired_rows(30)
-                            .lock_focus(true)
-                            .interactive(editable)
-                            .background_color(Color32::TRANSPARENT)
-                            .layouter(&mut layouter);
+                        let edit =
+                            egui::TextEdit::multiline(text)
+                                .id(id)
+                                .font(FontId::monospace(FONT_SIZE))
+                                // The frame holds the padding: a frame replaces the field's margin.
+                                .frame(Frame::NONE.inner_margin(Margin::symmetric(
+                                    MARGIN.x as i8,
+                                    MARGIN.y as i8,
+                                )))
+                                .desired_width(f32::INFINITY)
+                                .desired_rows(30)
+                                .lock_focus(true)
+                                .interactive(editable)
+                                .background_color(Color32::TRANSPARENT)
+                                .layouter(&mut layouter);
                         edit.show(ui)
                     })
                     .inner

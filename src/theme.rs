@@ -42,9 +42,8 @@ pub const MARK: Color32 = Color32::from_rgb(240, 192, 90);
 pub const ON_MARK: Color32 = Color32::from_rgb(11, 12, 16);
 pub const AMBER: Color32 = Color32::from_rgb(0xfb, 0xbf, 0x24);
 pub const BONE: Color32 = Color32::from_rgb(0xf8, 0xfa, 0xfc);
-pub const BONE_SOFT: Color32 = Color32::from_rgb(0xcb, 0xd5, 0xe1);
 pub const CYAN: Color32 = Color32::from_rgb(0x38, 0xbd, 0xf8);
-pub const SLATE: Color32 = Color32::from_rgb(0x5c, 0x6d, 0x87);
+pub const CYAN_DARK: Color32 = Color32::from_rgb(0x03, 0x69, 0xa1);
 pub const OUTLINE: Color32 = Color32::from_rgb(0x21, 0x26, 0x32);
 
 // Spacing and corner radii.

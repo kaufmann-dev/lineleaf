@@ -31,13 +31,6 @@ impl Format {
         }
     }
 
-    pub fn badge(self) -> &'static str {
-        match self {
-            Self::Markdown => "MD",
-            Self::Jsonl => "JSONL",
-        }
-    }
-
     fn limit(self) -> u64 {
         match self {
             Self::Markdown => MAX_MARKDOWN_BYTES,

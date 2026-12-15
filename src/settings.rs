@@ -41,7 +41,7 @@ impl Default for Settings {
             show_hidden: false,
             newest_first: false,
             markdown_mode: MarkdownMode::Read,
-            table_filters: true,
+            table_filters: false,
             table_wrap: false,
         }
     }

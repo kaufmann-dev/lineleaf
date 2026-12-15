@@ -1,8 +1,8 @@
 //! Flat custom widgets and vector icons in the look of the family's desktop apps.
 
 use egui::{
-    Align, Align2, Color32, FontId, Frame, Layout, Margin, Painter, Pos2, Rect, Response, RichText,
-    Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2,
+    Align, Align2, Color32, FontId, Frame, Key, Layout, Margin, Modifiers, Painter, Pos2, Rect,
+    Response, RichText, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 
 use crate::theme;
@@ -26,19 +26,13 @@ pub enum Icon {
     Redo,
     ArrowUp,
     ArrowDown,
-    Eye,
-    EyeOff,
-    Clock,
     BookOpen,
     Pencil,
     Columns,
     Calendar,
     ChevronUp,
     ChevronDown,
-    ChevronRight,
     Check,
-    Copy,
-    Trash,
     AlertCircle,
     WarningTriangle,
 }
@@ -234,32 +228,6 @@ pub fn paint_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 stroke,
             ));
         }
-        Icon::Eye | Icon::EyeOff => {
-            let mut outline = arc(
-                p(0.5, 0.86),
-                s * 0.50,
-                -std::f32::consts::PI * 0.78,
-                std::f32::consts::PI * 0.56,
-            );
-            outline.extend(arc(
-                p(0.5, 0.14),
-                s * 0.50,
-                std::f32::consts::PI * 0.22,
-                std::f32::consts::PI * 0.56,
-            ));
-            painter.add(Shape::closed_line(outline, stroke));
-            painter.circle_stroke(p(0.5, 0.5), s * 0.11, stroke);
-            if icon == Icon::EyeOff {
-                painter.line_segment([p(0.18, 0.16), p(0.82, 0.84)], stroke);
-            }
-        }
-        Icon::Clock => {
-            painter.circle_stroke(p(0.5, 0.5), s * 0.36, stroke);
-            painter.add(Shape::line(
-                vec![p(0.5, 0.28), p(0.5, 0.5), p(0.66, 0.60)],
-                stroke,
-            ));
-        }
         Icon::BookOpen => {
             painter.add(Shape::closed_line(
                 vec![
@@ -315,44 +283,9 @@ pub fn paint_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 stroke,
             ));
         }
-        Icon::ChevronRight => {
-            painter.add(Shape::line(
-                vec![p(0.38, 0.22), p(0.66, 0.50), p(0.38, 0.78)],
-                stroke,
-            ));
-        }
         Icon::Check => {
             painter.add(Shape::line(
                 vec![p(0.18, 0.52), p(0.42, 0.74), p(0.84, 0.26)],
-                stroke,
-            ));
-        }
-        Icon::Copy => {
-            painter.rect_stroke(
-                Rect::from_min_max(p(0.34, 0.34), p(0.84, 0.84)),
-                1.5,
-                stroke,
-                StrokeKind::Inside,
-            );
-            painter.add(Shape::line(
-                vec![
-                    p(0.34, 0.64),
-                    p(0.18, 0.64),
-                    p(0.18, 0.18),
-                    p(0.64, 0.18),
-                    p(0.64, 0.34),
-                ],
-                stroke,
-            ));
-        }
-        Icon::Trash => {
-            painter.line_segment([p(0.14, 0.26), p(0.86, 0.26)], stroke);
-            painter.add(Shape::line(
-                vec![p(0.38, 0.26), p(0.38, 0.14), p(0.62, 0.14), p(0.62, 0.26)],
-                thin,
-            ));
-            painter.add(Shape::closed_line(
-                vec![p(0.24, 0.26), p(0.30, 0.86), p(0.70, 0.86), p(0.76, 0.26)],
                 stroke,
             ));
         }
@@ -372,82 +305,74 @@ pub fn paint_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
     }
 }
 
-/// The app icon (`assets/icon.svg`) without its tile: a slate page with a Markdown heading and a
-/// JSONL table. Coordinates are those of the SVG.
+/// The app icon (`assets/icon.svg`) without its tile: a cyan page with a folded corner and three
+/// lines, and an amber leaf over its lower right. Coordinates are those of the SVG.
 fn paint_brand_mark(painter: &Painter, rect: Rect) {
     let s = rect.width().min(rect.height());
-    let o = rect.center() - vec2(s * 0.5, s * 0.5);
-    // The emblem's own transform, then its content box (about 340 units) into the square.
-    let q = |x: f32, y: f32| {
-        let x = (x - 256.0) * 1.12 + 256.0;
-        let y = (y - 256.0) * 1.12 + 258.0;
-        pos2(
-            o.x + ((x - 256.0) / 350.0 + 0.5) * s,
-            o.y + ((y - 258.0) / 350.0 + 0.5) * s,
-        )
+    // The emblem spans about x 96..446 and y 74..434 of the 512 canvas.
+    const CENTER: (f32, f32) = (271.0, 254.0);
+    const SPAN: f32 = 364.0;
+    let q = |x: f32, y: f32| rect.center() + vec2(x - CENTER.0, y - CENTER.1) * (s / SPAN);
+    let r = |units: f32| units * s / SPAN;
+    let arc = |cx: f32, cy: f32, radius: f32, from: f32, to: f32| -> Vec<Pos2> {
+        (0..=8)
+            .map(|i| {
+                let angle = (from + (to - from) * i as f32 / 8.0).to_radians();
+                q(cx + radius * angle.cos(), cy + radius * angle.sin())
+            })
+            .collect()
     };
-    let r = |units: f32| units * 1.12 / 350.0 * s;
-    let rounded = |x: f32, y: f32, w: f32, h: f32, radius: f32, color: Color32| {
+
+    // The page with rounded corners, cut where the corner folds.
+    let mut page = arc(124.0, 102.0, 28.0, 180.0, 270.0);
+    page.extend([q(306.0, 74.0), q(388.0, 156.0)]);
+    page.extend(arc(360.0, 406.0, 28.0, 0.0, 90.0));
+    page.extend(arc(124.0, 406.0, 28.0, 90.0, 180.0));
+    painter.add(Shape::convex_polygon(page, theme::CYAN, Stroke::NONE));
+    let mut fold = vec![q(306.0, 74.0)];
+    fold.extend(arc(326.0, 136.0, 20.0, 180.0, 90.0));
+    fold.push(q(388.0, 156.0));
+    painter.add(Shape::convex_polygon(fold, theme::BONE, Stroke::NONE));
+
+    for (y, width) in [(188.0, 150.0), (248.0, 214.0), (308.0, 136.0)] {
         painter.rect_filled(
-            Rect::from_min_max(q(x, y), q(x + w, y + h)),
-            r(radius),
-            color,
-        );
-    };
-    let (x0, y0, x1, y1, fold) = (120.0, 106.0, 392.0, 406.0, 50.0);
-
-    // The page with its folded corner and a dark outline.
-    painter.add(Shape::convex_polygon(
-        vec![
-            q(x0, y0),
-            q(x1 - fold, y0),
-            q(x1, y0 + fold),
-            q(x1, y1),
-            q(x0, y1),
-        ],
-        theme::SLATE,
-        Stroke::new(r(16.0).max(1.0), theme::OUTLINE),
-    ));
-    painter.add(Shape::convex_polygon(
-        vec![q(x1 - fold, y0), q(x1, y0 + fold), q(x1 - fold, y0 + fold)],
-        theme::BONE,
-        Stroke::NONE,
-    ));
-
-    // The amber heading mark and the title.
-    let (hx, hy, hs) = (x0 + 26.0, y0 + 30.0, 46.0);
-    let hash = Stroke::new(r(hs * 0.2).max(1.0), theme::AMBER);
-    for (a, b) in [
-        ((0.38, 0.0), (0.30, 1.0)),
-        ((0.72, 0.0), (0.64, 1.0)),
-        ((0.12, 0.32), (0.94, 0.32)),
-        ((0.06, 0.68), (0.88, 0.68)),
-    ] {
-        painter.line_segment(
-            [
-                q(hx + hs * a.0, hy + hs * a.1),
-                q(hx + hs * b.0, hy + hs * b.1),
-            ],
-            hash,
+            Rect::from_min_max(q(132.0, y), q(132.0 + width, y + 32.0)),
+            r(16.0),
+            theme::CYAN_DARK,
         );
     }
-    rounded(x0 + 88.0, y0 + 40.0, 120.0, 26.0, 13.0, theme::BONE);
 
-    // The table: a header and three rows, one cell being edited.
-    let (left, width, height, gap) = (x0 + 26.0, x1 - x0 - 52.0, 30.0, 10.0);
-    let split = width * 0.36;
-    for (row, (a, b)) in [
-        (theme::BONE_SOFT, theme::BONE_SOFT),
-        (theme::CYAN, theme::AMBER),
-        (theme::CYAN, theme::CYAN),
-        (theme::CYAN, theme::CYAN),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let y = y0 + 112.0 + row as f32 * (height + gap);
-        rounded(left, y, split - 6.0, height, 7.0, a);
-        rounded(left + split + 6.0, y, width - split - 6.0, height, 7.0, b);
+    // The leaf: the overlap of two circles of radius 132 through its stem and its tip, cut out
+    // of the page by a dark halo, with a dark midrib.
+    let (stem, tip, radius) = ((268.0_f32, 410.0_f32), (434.0_f32, 244.0_f32), 132.0_f32);
+    let half = (tip.0 - stem.0).hypot(tip.1 - stem.1) * 0.5;
+    // The centres sit on the perpendicular through the middle, which runs at 45 degrees.
+    let offset = (radius * radius - half * half).sqrt() / std::f32::consts::SQRT_2;
+    let middle = ((stem.0 + tip.0) * 0.5, (stem.1 + tip.1) * 0.5);
+    let side = |center: (f32, f32), from: (f32, f32), to: (f32, f32)| {
+        let start = (from.1 - center.1).atan2(from.0 - center.0).to_degrees();
+        let end = (to.1 - center.1).atan2(to.0 - center.0).to_degrees();
+        arc(
+            center.0,
+            center.1,
+            radius,
+            start,
+            start + (end - start).rem_euclid(360.0),
+        )
+    };
+    let mut leaf = side((middle.0 + offset, middle.1 + offset), stem, tip);
+    leaf.extend(side((middle.0 - offset, middle.1 - offset), tip, stem));
+    painter.add(Shape::convex_polygon(
+        leaf.clone(),
+        theme::OUTLINE,
+        Stroke::new(r(24.0), theme::OUTLINE),
+    ));
+    painter.add(Shape::convex_polygon(leaf, theme::AMBER, Stroke::NONE));
+    let midrib = Stroke::new(r(16.0).max(1.0), theme::OUTLINE);
+    let (start, end) = (q(260.0, 418.0), q(388.0, 290.0));
+    painter.line_segment([start, end], midrib);
+    for point in [start, end] {
+        painter.circle_filled(point, midrib.width * 0.5, theme::OUTLINE);
     }
 }
 
@@ -617,25 +542,7 @@ impl<'a> Button<'a> {
         let galley = painter.layout_no_wrap(self.label.into(), FontId::proportional(12.5), fg);
         painter.galley(pos2(x, rect.center().y - galley.size().y * 0.5), galley, fg);
         if let Some(text) = self.shortcut {
-            let key_galley =
-                painter.layout_no_wrap(text.into(), FontId::monospace(10.5), theme::MUTED);
-            let key_width = key_galley.size().x + 10.0;
-            let key_rect = Rect::from_center_size(
-                pos2(rect.right() - 7.0 - key_width * 0.5, rect.center().y),
-                vec2(key_width, 18.0),
-            );
-            painter.rect(
-                key_rect,
-                theme::RADIUS_SM,
-                theme::WELL,
-                Stroke::new(1.0, theme::BORDER),
-                StrokeKind::Inside,
-            );
-            painter.galley(
-                key_rect.center() - key_galley.size() * 0.5,
-                key_galley,
-                theme::MUTED,
-            );
+            paint_keycap(painter, pos2(rect.right() - 7.0, rect.center().y), text);
         }
         response
     }
@@ -669,172 +576,99 @@ pub fn button_row(ui: &mut Ui, align: Align, buttons: &[Button<'_>]) -> Option<u
     clicked
 }
 
-/// Recessed segmented switcher with an icon or a colour dot per segment.
+/// Recessed segmented switcher with an icon or a colour dot per segment. It takes its own width,
+/// so it sits right in layouts of either direction.
 pub fn layout_segments<T: PartialEq + Copy>(
     ui: &mut Ui,
     value: &mut T,
     choices: &[(T, &str, SegmentMark, &str)],
 ) -> bool {
+    const PAD: f32 = 2.0;
+    let font = FontId::proportional(12.5);
+    let galleys: Vec<_> = choices
+        .iter()
+        .map(|(_, name, ..)| {
+            ui.painter()
+                .layout_no_wrap((*name).into(), font.clone(), theme::TEXT)
+        })
+        .collect();
+    let widths: Vec<f32> = choices
+        .iter()
+        .zip(&galleys)
+        .map(|((_, _, mark, _), galley)| {
+            let mark = match mark {
+                SegmentMark::Dot(_) => 11.0,
+                SegmentMark::Icon(_) => 16.0,
+            };
+            (galley.size().x + mark + 14.0).ceil()
+        })
+        .collect();
+    let total = widths.iter().sum::<f32>() + PAD * (choices.len() as f32 + 1.0);
+    let (outer, _) = ui.allocate_exact_size(vec2(total, 28.0), Sense::hover());
+    ui.painter().rect(
+        outer,
+        theme::RADIUS,
+        theme::WELL,
+        Stroke::new(1.0, theme::BORDER_SUBTLE),
+        StrokeKind::Inside,
+    );
     let mut changed = false;
-    Frame::new()
-        .fill(theme::WELL)
-        .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
-        .corner_radius(theme::RADIUS)
-        .inner_margin(2.0)
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
-                for &(choice, name, mark, tooltip) in choices {
-                    let selected = *value == choice;
-                    let galley = ui.painter().layout_no_wrap(
-                        name.into(),
-                        FontId::proportional(12.5),
-                        theme::TEXT,
-                    );
-                    let mark_w = match mark {
-                        SegmentMark::Dot(_) => 11.0,
-                        SegmentMark::Icon(_) => 16.0,
-                    };
-                    let width = (galley.size().x + mark_w + 14.0).ceil();
-                    let (rect, response) =
-                        ui.allocate_exact_size(vec2(width, 24.0), Sense::click());
-                    response.widget_info(|| {
-                        egui::WidgetInfo::selected(egui::Role::Button, true, selected, name)
-                    });
-                    let (fill, border, fg) = if selected {
-                        (theme::SELECTED, theme::BORDER_STRONG, theme::TEXT)
-                    } else if response.hovered() {
-                        (theme::HOVERED, Color32::TRANSPARENT, theme::TEXT)
-                    } else {
-                        (
-                            Color32::TRANSPARENT,
-                            Color32::TRANSPARENT,
-                            theme::TEXT_SECONDARY,
-                        )
-                    };
-                    let painter = ui.painter();
-                    painter.rect(
-                        rect,
-                        theme::RADIUS_SM,
-                        fill,
-                        Stroke::new(1.0, border),
-                        StrokeKind::Inside,
-                    );
-                    focus_ring(ui, &response, theme::RADIUS_SM);
-                    let mut x = rect.left() + 7.0;
-                    match mark {
-                        SegmentMark::Dot(color) => {
-                            painter.circle_filled(pos2(x + 3.0, rect.center().y), 3.0, color);
-                        }
-                        SegmentMark::Icon(icon) => {
-                            paint_icon(
-                                painter,
-                                Rect::from_center_size(
-                                    pos2(x + 6.0, rect.center().y),
-                                    vec2(12.0, 12.0),
-                                ),
-                                icon,
-                                fg,
-                            );
-                        }
-                    }
-                    x += mark_w;
-                    painter.galley(pos2(x, rect.center().y - galley.size().y * 0.5), galley, fg);
-                    if response.on_hover_text(tooltip).clicked() && !selected {
-                        *value = choice;
-                        changed = true;
-                    }
-                }
-            });
-        });
+    let mut x = outer.left() + PAD;
+    for ((&(choice, name, mark, tooltip), galley), width) in choices.iter().zip(galleys).zip(widths)
+    {
+        let rect = Rect::from_min_size(pos2(x, outer.top() + PAD), vec2(width, 24.0));
+        x += width + PAD;
+        let selected = *value == choice;
+        let response = ui.interact(rect, egui::Id::unique(("segment", name)), Sense::click());
+        response
+            .widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, name));
+        let (fill, border, fg) = if selected {
+            (theme::SELECTED, theme::BORDER_STRONG, theme::TEXT)
+        } else if response.hovered() {
+            (theme::HOVERED, Color32::TRANSPARENT, theme::TEXT)
+        } else {
+            (
+                Color32::TRANSPARENT,
+                Color32::TRANSPARENT,
+                theme::TEXT_SECONDARY,
+            )
+        };
+        let painter = ui.painter();
+        painter.rect(
+            rect,
+            theme::RADIUS_SM,
+            fill,
+            Stroke::new(1.0, border),
+            StrokeKind::Inside,
+        );
+        focus_ring(ui, &response, theme::RADIUS_SM);
+        let mut text_x = rect.left() + 7.0;
+        match mark {
+            SegmentMark::Dot(color) => {
+                painter.circle_filled(pos2(text_x + 3.0, rect.center().y), 3.0, color);
+                text_x += 11.0;
+            }
+            SegmentMark::Icon(icon) => {
+                paint_icon(
+                    painter,
+                    Rect::from_center_size(pos2(text_x + 6.0, rect.center().y), vec2(12.0, 12.0)),
+                    icon,
+                    fg,
+                );
+                text_x += 16.0;
+            }
+        }
+        painter.galley(
+            pos2(text_x, rect.center().y - galley.size().y * 0.5),
+            galley,
+            fg,
+        );
+        if response.on_hover_text(tooltip).clicked() && !selected {
+            *value = choice;
+            changed = true;
+        }
+    }
     changed
-}
-
-/// Equal-width recessed segmented selector for mutually exclusive options.
-pub fn segmented_toggle<T: PartialEq + Copy>(
-    ui: &mut Ui,
-    value: &mut T,
-    choices: &[(T, &str, &str)],
-) -> bool {
-    let mut changed = false;
-    Frame::new()
-        .fill(theme::WELL)
-        .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
-        .corner_radius(theme::RADIUS)
-        .inner_margin(2.0)
-        .show(ui, |ui| {
-            let gap = 2.0;
-            let count = choices.len().max(1) as f32;
-            let width = ((ui.available_width() - gap * (count - 1.0)) / count).max(24.0);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = gap;
-                for &(choice, label, tooltip) in choices {
-                    let selected = *value == choice;
-                    let (rect, response) =
-                        ui.allocate_exact_size(vec2(width, 24.0), Sense::click());
-                    response.widget_info(|| {
-                        egui::WidgetInfo::selected(egui::Role::Button, true, selected, label)
-                    });
-                    let (fill, border, fg) = if selected {
-                        (theme::SELECTED, theme::BORDER_STRONG, theme::TEXT)
-                    } else if response.hovered() {
-                        (theme::HOVERED, Color32::TRANSPARENT, theme::TEXT)
-                    } else {
-                        (
-                            Color32::TRANSPARENT,
-                            Color32::TRANSPARENT,
-                            theme::TEXT_SECONDARY,
-                        )
-                    };
-                    ui.painter().rect(
-                        rect,
-                        theme::RADIUS_SM,
-                        fill,
-                        Stroke::new(1.0, border),
-                        StrokeKind::Inside,
-                    );
-                    focus_ring(ui, &response, theme::RADIUS_SM);
-                    ui.painter().text(
-                        rect.center(),
-                        Align2::CENTER_CENTER,
-                        label,
-                        FontId::proportional(11.5),
-                        fg,
-                    );
-                    if response.on_hover_text(tooltip).clicked() && !selected {
-                        *value = choice;
-                        changed = true;
-                    }
-                }
-            });
-        });
-    changed
-}
-
-/// Clearly separated inspector section with an uppercase header and a flat raised card.
-pub fn inspector_section(
-    ui: &mut Ui,
-    title: &str,
-    right: impl FnOnce(&mut Ui),
-    body: impl FnOnce(&mut Ui),
-) {
-    ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing.y = 4.0;
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(title).size(10.5).color(theme::MUTED));
-            ui.with_layout(Layout::right_to_left(Align::Center), right);
-        });
-        Frame::new()
-            .fill(theme::RAISED)
-            .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
-            .corner_radius(theme::RADIUS)
-            .inner_margin(8.0)
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                body(ui);
-            });
-    });
 }
 
 /// Quiet clickable micro-link used in section headers.
@@ -860,78 +694,7 @@ pub fn micro_action(ui: &mut Ui, text: &str, accessible_label: &str) -> Response
     response
 }
 
-/// Compact row toggle with icon, label, optional shortcut keycap and clear on/off indicator.
-pub fn display_toggle(
-    ui: &mut Ui,
-    icon: Icon,
-    label: &str,
-    shortcut: &str,
-    active: &mut bool,
-) -> Response {
-    let width = ui.available_width();
-    let (rect, mut response) = ui.allocate_exact_size(vec2(width, 25.0), Sense::click());
-    if response.clicked() {
-        *active = !*active;
-        response.mark_changed();
-    }
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, *active, label));
-    let (fill, border, fg) = if *active {
-        (theme::SELECTED, theme::BORDER_STRONG, theme::TEXT)
-    } else if response.hovered() {
-        (theme::HOVERED, theme::BORDER, theme::TEXT)
-    } else {
-        (theme::CONTROL, theme::BORDER_SUBTLE, theme::TEXT_SECONDARY)
-    };
-    let painter = ui.painter();
-    painter.rect(
-        rect,
-        theme::RADIUS_SM,
-        fill,
-        Stroke::new(1.0, border),
-        StrokeKind::Inside,
-    );
-    focus_ring(ui, &response, theme::RADIUS_SM);
-    paint_icon(
-        painter,
-        Rect::from_center_size(pos2(rect.left() + 15.0, rect.center().y), vec2(13.0, 13.0)),
-        icon,
-        fg,
-    );
-    let mut job =
-        egui::text::LayoutJob::simple_singleline(label.into(), FontId::proportional(12.0), fg);
-    job.wrap = egui::text::TextWrapping::truncate_at_width((rect.width() - 62.0).max(20.0));
-    let galley = painter.layout_job(job);
-    painter.galley(
-        pos2(rect.left() + 27.0, rect.center().y - galley.size().y * 0.5),
-        galley,
-        fg,
-    );
-    if !shortcut.is_empty() {
-        let key_rect =
-            Rect::from_center_size(pos2(rect.right() - 14.0, rect.center().y), vec2(17.0, 17.0));
-        painter.rect(
-            key_rect,
-            3.0,
-            if *active {
-                theme::BACKGROUND
-            } else {
-                theme::WELL
-            },
-            Stroke::new(1.0, theme::BORDER),
-            StrokeKind::Inside,
-        );
-        painter.text(
-            key_rect.center(),
-            Align2::CENTER_CENTER,
-            shortcut,
-            FontId::monospace(10.0),
-            if *active { theme::TEXT } else { theme::MUTED },
-        );
-    }
-    response
-}
-
-/// Flat monospace badge, such as `MD` or `JSONL`.
+/// Flat monospace badge.
 pub fn badge(ui: &mut Ui, text: &str, fg: Color32, bg: Color32, border: Color32) -> Response {
     let galley = ui
         .painter()
@@ -950,27 +713,18 @@ pub fn badge(ui: &mut Ui, text: &str, fg: Color32, bg: Color32, border: Color32)
     response
 }
 
-/// The quiet badge of a document format.
-pub fn format_badge(ui: &mut Ui, text: &str) -> Response {
-    badge(ui, text, theme::TEXT_SECONDARY, theme::WELL, theme::BORDER)
+/// The width [`badge`] takes for `text`.
+pub fn badge_width(ui: &Ui, text: &str) -> f32 {
+    ui.painter()
+        .layout_no_wrap(text.into(), FontId::monospace(10.5), theme::TEXT)
+        .size()
+        .x
+        + 10.0
 }
 
-/// Flat monospace keyboard shortcut keycap.
-pub fn keycap(ui: &mut Ui, text: &str) {
-    let galley = ui
-        .painter()
-        .layout_no_wrap(text.into(), FontId::monospace(11.0), theme::TEXT);
-    let size = vec2((galley.size().x + 12.0).max(22.0), 22.0);
-    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    ui.painter().rect(
-        rect,
-        theme::RADIUS_SM,
-        theme::WELL,
-        Stroke::new(1.0, theme::BORDER),
-        StrokeKind::Inside,
-    );
-    ui.painter()
-        .galley(rect.center() - galley.size() * 0.5, galley, theme::TEXT);
+/// A quiet badge, such as a column's kind.
+pub fn format_badge(ui: &mut Ui, text: &str) -> Response {
+    badge(ui, text, theme::TEXT_SECONDARY, theme::WELL, theme::BORDER)
 }
 
 /// Severity of a status pill.
@@ -1039,6 +793,53 @@ pub fn status_pill(ui: &mut Ui, severity: Severity, text: &str) -> Response {
     response.on_hover_text(text)
 }
 
+/// What was clicked in a [`banner`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BannerClick {
+    pub action: bool,
+    pub dismiss: bool,
+}
+
+/// A full-width notice on top of a document, flush with it, with an optional action button and
+/// an optional dismiss button.
+pub fn banner(
+    ui: &mut Ui,
+    severity: Severity,
+    text: &str,
+    action: Option<&str>,
+    dismiss: bool,
+) -> BannerClick {
+    let (_, bg, ..) = severity.colors();
+    let mut click = BannerClick::default();
+    let frame = Frame::new()
+        .fill(bg)
+        .inner_margin(Margin::symmetric(12, 6))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                status_pill(ui, severity, text);
+                if let Some(label) = action {
+                    click.action = action_button(ui, None, label, false, None).clicked();
+                }
+                if dismiss {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        click.dismiss =
+                            icon_button(ui, Icon::Close, "Dismiss", false, "Dismiss").clicked();
+                    });
+                }
+            });
+        });
+    let rect = frame.response.rect;
+    ui.painter().hline(
+        rect.x_range(),
+        rect.bottom() - 0.5,
+        Stroke::new(1.0, theme::BORDER_SUBTLE),
+    );
+    // The document starts right below.
+    ui.add_space(-ui.spacing().item_spacing.y);
+    click
+}
+
 /// A one-pixel separator line across the available width.
 pub fn hairline(ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
@@ -1059,27 +860,34 @@ pub fn separator(ui: &mut Ui) {
     );
 }
 
-/// A panel header: uppercase title, a muted note on the right and a hairline below.
-pub fn panel_header(ui: &mut Ui, title: &str, right: &str) {
-    Frame::new()
-        .inner_margin(Margin::symmetric(12, 7))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(title).size(10.5).color(theme::MUTED));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(
-                        RichText::new(right)
-                            .font(FontId::monospace(10.5))
-                            .color(theme::MUTED),
-                    );
-                });
-            });
-        });
-    hairline(ui);
+/// The height of a side panel's header row.
+pub const PANEL_HEADER: f32 = 36.0;
+
+/// A side panel's header row with a hairline at its bottom. `content` is laid out from left to right.
+pub fn panel_bar(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+    let (rect, _) =
+        ui.allocate_exact_size(vec2(ui.available_width(), PANEL_HEADER), Sense::hover());
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect.shrink2(vec2(8.0, 0.0)))
+            .layout(Layout::left_to_right(Align::Center)),
+    );
+    child.spacing_mut().item_spacing.x = 4.0;
+    content(&mut child);
+    ui.painter().hline(
+        rect.x_range(),
+        rect.bottom() - 0.5,
+        Stroke::new(1.0, theme::BORDER_SUBTLE),
+    );
 }
 
-/// Draws a quiet key-value row inside an inspector card.
+/// The uppercase title of a side panel, for [`panel_bar`].
+pub fn panel_title(ui: &mut Ui, title: &str) {
+    ui.add_space(4.0);
+    ui.label(RichText::new(title).size(10.5).color(theme::MUTED));
+}
+
+/// A quiet key-value row in a side panel.
 pub fn info_row(ui: &mut Ui, key: &str, value: &str) {
     ui.horizontal(|ui| {
         ui.label(RichText::new(key).size(11.5).color(theme::MUTED));
@@ -1097,15 +905,23 @@ pub fn info_row(ui: &mut Ui, key: &str, value: &str) {
     });
 }
 
-/// A clickable card row with an icon well, title and subtitle, for actions on the start screen.
-pub fn card_link(ui: &mut Ui, icon: Icon, title: &str, subtitle: &str) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, title));
-    let (fill, border, arrow) = if response.hovered() {
-        (theme::HOVERED, theme::BORDER, theme::TEXT)
+/// A full-width row with an icon, a label and an optional shortcut, for actions on the start
+/// screen. The primary row stands out.
+pub fn action_row(
+    ui: &mut Ui,
+    icon: Icon,
+    label: &str,
+    shortcut: Option<&str>,
+    primary: bool,
+) -> Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+    let kind = if primary {
+        Kind::Primary
     } else {
-        (theme::CONTROL, theme::BORDER_SUBTLE, theme::MUTED)
+        Kind::Secondary
     };
+    let (fill, border, fg) = kind_colors(kind, response.hovered());
     let painter = ui.painter();
     painter.rect(
         rect,
@@ -1115,46 +931,37 @@ pub fn card_link(ui: &mut Ui, icon: Icon, title: &str, subtitle: &str) -> Respon
         StrokeKind::Inside,
     );
     focus_ring(ui, &response, theme::RADIUS);
-    let well = Rect::from_min_size(
-        pos2(rect.left() + 10.0, rect.center().y - 16.0),
-        vec2(32.0, 32.0),
-    );
-    painter.rect(
-        well,
-        theme::RADIUS_SM,
-        theme::WELL,
-        Stroke::new(1.0, theme::BORDER_SUBTLE),
-        StrokeKind::Inside,
-    );
     paint_icon(
         painter,
-        Rect::from_center_size(well.center(), vec2(18.0, 18.0)),
+        Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), vec2(16.0, 16.0)),
         icon,
-        theme::TEXT,
+        fg,
     );
-    let chevron =
-        Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), vec2(14.0, 14.0));
-    paint_icon(painter, chevron, Icon::ChevronRight, arrow);
-    let text_x = well.right() + 11.0;
-    let max_width = (chevron.left() - 8.0 - text_x).max(40.0);
-    for (text, size, color, y) in [
-        (title, 13.0, theme::TEXT, 17.0),
-        (subtitle, 11.5, theme::MUTED, 35.0),
-    ] {
-        let mut job = egui::text::LayoutJob::simple_singleline(
-            text.into(),
-            FontId::proportional(size),
-            color,
-        );
-        job.wrap = egui::text::TextWrapping::truncate_at_width(max_width);
-        let galley = painter.layout_job(job);
-        painter.galley(
-            pos2(text_x, rect.top() + y - galley.size().y * 0.5),
-            galley,
-            color,
-        );
+    let galley = painter.layout_no_wrap(label.into(), FontId::proportional(13.0), fg);
+    painter.galley(
+        pos2(rect.left() + 38.0, rect.center().y - galley.size().y * 0.5),
+        galley,
+        fg,
+    );
+    if let Some(text) = shortcut {
+        paint_keycap(painter, pos2(rect.right() - 10.0, rect.center().y), text);
     }
     response
+}
+
+/// Paints a shortcut keycap whose right edge is centred on `right`.
+fn paint_keycap(painter: &Painter, right: Pos2, text: &str) {
+    let galley = painter.layout_no_wrap(text.into(), FontId::monospace(10.5), theme::MUTED);
+    let width = galley.size().x + 10.0;
+    let rect = Rect::from_center_size(pos2(right.x - width * 0.5, right.y), vec2(width, 18.0));
+    painter.rect(
+        rect,
+        theme::RADIUS_SM,
+        theme::WELL,
+        Stroke::new(1.0, theme::BORDER),
+        StrokeKind::Inside,
+    );
+    painter.galley(rect.center() - galley.size() * 0.5, galley, theme::MUTED);
 }
 
 /// What happened in a modal dialog.
@@ -1245,13 +1052,248 @@ pub fn message_box(ui: &mut Ui, severity: Severity, text: &str) {
         });
 }
 
-/// A text field in the family's look. Returns the response of the field.
-pub fn text_field(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Response {
-    ui.add(
+/// The id of the toolbar's search field. One document is open at a time.
+pub fn search_id() -> egui::Id {
+    egui::Id::unique("lineleaf-search")
+}
+
+/// What a search field did this frame.
+#[derive(Default)]
+pub struct SearchOutput {
+    pub changed: bool,
+    /// Enter, Shift+Enter or an arrow button: the match to move by.
+    pub step: Option<isize>,
+    /// Esc was pressed; the field is empty and gave up the focus.
+    pub escaped: bool,
+}
+
+/// A search field with a magnifier and, while it holds a query, a clear button and optionally a
+/// count such as `2/5` with previous and next buttons. Its width never changes, so nothing moves
+/// while typing.
+pub fn search_field(
+    ui: &mut Ui,
+    text: &mut String,
+    hint: &str,
+    count: Option<&str>,
+    steps: bool,
+    focus: bool,
+) -> SearchOutput {
+    const WIDTH: f32 = 220.0;
+    const BUTTON: f32 = 22.0;
+    let id = search_id();
+    let mut output = SearchOutput::default();
+    let (rect, _) = ui.allocate_exact_size(vec2(WIDTH, 28.0), Sense::hover());
+    let active = !text.is_empty();
+    let count = count.filter(|_| active).map(|count| {
+        ui.painter()
+            .layout_no_wrap(count.into(), FontId::monospace(11.0), theme::MUTED)
+    });
+    let mut tail = 6.0;
+    if active {
+        tail += BUTTON + if steps { 2.0 * BUTTON } else { 0.0 };
+        tail += count.as_ref().map_or(0.0, |galley| galley.size().x + 6.0);
+    }
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .layout(Layout::left_to_right(Align::Center)),
+    );
+    let response = child.add(
         egui::TextEdit::singleline(text)
+            .id(id)
             .hint_text(RichText::new(hint).color(theme::MUTED))
-            .desired_width(width)
-            .margin(Margin::symmetric(8, 5))
-            .font(FontId::proportional(12.5)),
-    )
+            .font(FontId::proportional(12.5))
+            .margin(Margin {
+                left: 28,
+                right: tail.min(120.0) as i8,
+                top: 5,
+                bottom: 5,
+            })
+            .desired_width(rect.width())
+            .align(Align2::LEFT_CENTER),
+    );
+    output.changed = response.changed();
+    if focus {
+        response.request_focus();
+        let mut state = egui::text_edit::TextEditState::load(ui.ctx(), id).unwrap_or_default();
+        state
+            .cursor
+            .set_char_range(Some(egui::text::CCursorRange::two(
+                egui::text::CCursor::new(0),
+                egui::text::CCursor::new(text.chars().count()),
+            )));
+        state.store(ui.ctx(), id);
+    }
+    if response.has_focus() || response.lost_focus() {
+        ui.input_mut(|input| {
+            if input.consume_key(Modifiers::SHIFT, Key::Enter) {
+                output.step = Some(-1);
+            } else if input.consume_key(Modifiers::NONE, Key::Enter) {
+                output.step = Some(1);
+            }
+            output.escaped = input.consume_key(Modifiers::NONE, Key::Escape);
+        });
+        if output.step.is_some() {
+            response.request_focus();
+        }
+    }
+    paint_icon(
+        ui.painter(),
+        Rect::from_center_size(pos2(rect.left() + 15.0, rect.center().y), vec2(13.0, 13.0)),
+        Icon::Search,
+        theme::MUTED,
+    );
+    if active {
+        let mut x = rect.right() - 3.0 - BUTTON;
+        let button = |ui: &mut Ui, icon: Icon, label: &str, tooltip: &str, x: f32| {
+            let area =
+                Rect::from_min_size(pos2(x, rect.center().y - BUTTON * 0.5), Vec2::splat(BUTTON));
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area));
+            sized_icon_button(&mut child, icon, label, false, tooltip, BUTTON).clicked()
+        };
+        if button(ui, Icon::Close, "Clear search", "Clear (Esc)", x) {
+            output.escaped = true;
+        }
+        if steps {
+            x -= BUTTON;
+            if button(ui, Icon::ChevronDown, "Next match", "Next match (Enter)", x) {
+                output.step = Some(1);
+            }
+            x -= BUTTON;
+            if button(
+                ui,
+                Icon::ChevronUp,
+                "Previous match",
+                "Previous match (Shift+Enter)",
+                x,
+            ) {
+                output.step = Some(-1);
+            }
+        }
+        if let Some(galley) = count {
+            let at = pos2(
+                x - 4.0 - galley.size().x,
+                rect.center().y - galley.size().y * 0.5,
+            );
+            ui.painter().galley(at, galley, theme::MUTED);
+        }
+    }
+    if output.escaped {
+        output.changed |= !text.is_empty();
+        text.clear();
+        ui.memory_mut(|memory| memory.surrender_focus(id));
+    }
+    output
+}
+
+/// One entry of a menu.
+#[derive(Clone, Copy, Debug)]
+pub enum MenuEntry<'a> {
+    Action(&'a str),
+    /// An action with its keyboard shortcut.
+    Shortcut(&'a str, &'a str),
+    /// An option that is on or off.
+    Check(&'a str, bool),
+    /// An action that removes something.
+    Danger(&'a str),
+    Separator,
+}
+
+/// The frame of a menu.
+pub fn menu_frame() -> Frame {
+    Frame::new()
+        .fill(theme::RAISED)
+        .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
+        .corner_radius(theme::RADIUS)
+        .inner_margin(4.0)
+}
+
+/// Shows menu entries as wide as the widest of them. Returns the index of the clicked entry.
+pub fn menu_items(ui: &mut Ui, entries: &[MenuEntry<'_>]) -> Option<usize> {
+    let font = FontId::proportional(12.5);
+    let key_font = FontId::proportional(11.5);
+    let checks = entries
+        .iter()
+        .any(|entry| matches!(entry, MenuEntry::Check(..)));
+    let lead = if checks { 30.0 } else { 10.0 };
+    let measure = |text: &str, font: &FontId| {
+        ui.painter()
+            .layout_no_wrap(text.into(), font.clone(), theme::TEXT)
+            .size()
+            .x
+    };
+    let width = entries
+        .iter()
+        .map(|entry| match *entry {
+            MenuEntry::Action(label) | MenuEntry::Check(label, _) | MenuEntry::Danger(label) => {
+                lead + measure(label, &font) + 14.0
+            }
+            MenuEntry::Shortcut(label, key) => {
+                lead + measure(label, &font) + 28.0 + measure(key, &key_font) + 10.0
+            }
+            MenuEntry::Separator => 0.0,
+        })
+        .fold(150.0, f32::max)
+        .ceil();
+    ui.set_width(width);
+    ui.spacing_mut().item_spacing.y = 2.0;
+    let mut clicked = None;
+    for (index, entry) in entries.iter().enumerate() {
+        let (label, key, checked, danger) = match *entry {
+            MenuEntry::Separator => {
+                hairline(ui);
+                continue;
+            }
+            MenuEntry::Action(label) => (label, None, None, false),
+            MenuEntry::Shortcut(label, key) => (label, Some(key), None, false),
+            MenuEntry::Check(label, on) => (label, None, Some(on), false),
+            MenuEntry::Danger(label) => (label, None, None, true),
+        };
+        let (rect, response) = ui.allocate_exact_size(vec2(width, 26.0), Sense::click());
+        response.widget_info(|| match checked {
+            Some(on) => egui::WidgetInfo::selected(egui::Role::MenuItemCheckBox, true, on, label),
+            None => egui::WidgetInfo::labeled(egui::Role::MenuItem, true, label),
+        });
+        let painter = ui.painter();
+        if response.hovered() || response.has_focus() {
+            painter.rect_filled(
+                rect,
+                theme::RADIUS_SM,
+                if danger {
+                    theme::ERROR_BG
+                } else {
+                    theme::HOVERED
+                },
+            );
+        }
+        let color = if danger { theme::ERROR } else { theme::TEXT };
+        if checked == Some(true) {
+            paint_icon(
+                painter,
+                Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), vec2(12.0, 12.0)),
+                Icon::Check,
+                color,
+            );
+        }
+        painter.text(
+            pos2(rect.left() + lead, rect.center().y),
+            Align2::LEFT_CENTER,
+            label,
+            font.clone(),
+            color,
+        );
+        if let Some(key) = key {
+            painter.text(
+                pos2(rect.right() - 10.0, rect.center().y),
+                Align2::RIGHT_CENTER,
+                key,
+                key_font.clone(),
+                theme::MUTED,
+            );
+        }
+        if response.clicked() {
+            clicked = Some(index);
+        }
+    }
+    clicked
 }

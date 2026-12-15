@@ -48,10 +48,11 @@ If you used a browser and see the warning:
 
 ## Open files
 
-Choose **Open file…** (Ctrl+O) or **Open folder…**, or drop a file or folder onto the window. From a terminal, use
-`lineleaf <file or folder>`. The panel on the left lists the folder's subfolders, Markdown files (`.md`, `.markdown`)
-and tables (`.jsonl`); the eye shows hidden files and the clock sorts the newest first. **New** creates an empty
-document or table.
+Choose **Open file…** (Ctrl+O) or **Open folder…** on the start screen or in the ⋮ menu of the files panel, or drop a
+file or folder onto the window. From a terminal, use `lineleaf <file or folder>`. The files panel lists the folder's
+subfolders, Markdown files (`.md`, `.markdown`) and tables (`.jsonl`): ↑ opens the parent folder, **+** creates an empty
+document or table, and the ⋮ menu shows hidden files or sorts the newest first. Files that cannot be changed are marked
+**Read only**.
 
 Changes are saved while you work. If another program changes the file in the meantime, LineLeaf does not overwrite it:
 it shows **This file changed on disk** and offers **Load current version**. Files changed elsewhere while you are not
@@ -64,10 +65,11 @@ editing are reloaded on their own.
 
 ## Markdown
 
-Switch between **Read**, **Edit** and **Split** (source and preview side by side). The reader shows YAML frontmatter as
-a table, `$…$` and `$$…$$` math, `mermaid` diagrams, tables and local images. Links to other Markdown files and tables
-open in LineLeaf, links to headings jump there, web links open in the browser. Raw HTML is shown as text. Ctrl+F finds
-text; the inspector lists the headings.
+Switch between **Read**, **Edit** and **Split** (source and preview side by side) at the top right. The reader shows
+YAML frontmatter as a table, `$…$` and `$$…$$` math, `mermaid` diagrams, tables and local images. Links to other
+Markdown files and tables open in LineLeaf, links to headings jump there, web links open in the browser. Raw HTML is
+shown as text. Ctrl+F finds text: Enter and Shift+Enter step through the matches, Esc clears the search. The panel on
+the right lists the headings.
 
 ## Tables
 
@@ -80,13 +82,15 @@ are counted at the bottom.
 | Move               | Arrow keys, Tab, Home, End, Page Up, Page Down                              |
 | Clear, copy, paste | Delete, Ctrl+C, Ctrl+X, Ctrl+V                                              |
 | Undo, redo         | Ctrl+Z, Ctrl+Shift+Z                                                        |
+| Search             | Ctrl+F or the search field shows the matching rows; Esc clears it           |
 | Sort               | Click a column name: ascending, descending, off                             |
-| Filter             | Text, or `=`, `!=`, `>`, `>=`, `<`, `<=` before a value                     |
+| Filter             | The funnel shows a filter row: text, or `=`, `!=`, `>`, `>=`, `<`, `<=`     |
 | Rows and columns   | The ⋮ menus, a right click, or **Add row** and **+**                        |
 
 Columns show their values by kind: numbers align at the decimal point, dates are shown and entered as `DD.MM.YYYY` and
 stored as `YYYY-MM-DD`, true and false are checkboxes, repeated short values are coloured chips, and lists of text are
-chips that you edit as comma-separated text. **Read** locks the table against changes.
+chips that you edit as comma-separated text. The panel on the right shows the selected cell's column: how many cells are
+filled, the sum and average of numbers, and how often each value occurs.
 
 ## Development
 

@@ -10,15 +10,16 @@ use egui::{
 };
 
 use crate::files::{self, Entry, Format};
-use crate::jsonl::table::{TableMode, TableView};
+use crate::jsonl::table::TableView;
 use crate::markdown::links::Target;
 use crate::markdown::view::MarkdownView;
 use crate::settings::{MarkdownMode, Settings, Store};
 use crate::theme;
-use crate::ui::{self, Icon, SegmentMark, Severity};
+use crate::ui::{self, Icon, MenuEntry, Severity};
 
 const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
 const LIST_INTERVAL: Duration = Duration::from_secs(2);
+const READ_ONLY: &str = "Read only";
 
 /// The open document.
 pub enum Document {
@@ -34,10 +35,10 @@ impl Document {
         }
     }
 
-    fn format(&self) -> Format {
+    fn writable(&self) -> bool {
         match self {
-            Self::Markdown(_) => Format::Markdown,
-            Self::Table(_) => Format::Jsonl,
+            Self::Markdown(view) => view.writable(),
+            Self::Table(view) => view.writable(),
         }
     }
 
@@ -401,138 +402,204 @@ impl App {
 
     fn toolbar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            let (mark, _) = ui.allocate_exact_size(vec2(22.0, 28.0), Sense::hover());
-            ui::paint_icon(
-                ui.painter(),
-                Rect::from_center_size(mark.center(), vec2(22.0, 22.0)),
-                Icon::BrandMark,
-                theme::TEXT,
-            );
-            if ui::icon_button(
-                ui,
-                Icon::SidebarLeft,
-                "Toggle files panel",
-                self.settings.show_sidebar,
-                "Toggle files panel",
-            )
-            .clicked()
-            {
-                self.settings.show_sidebar = !self.settings.show_sidebar;
-                self.save_settings();
-            }
-            let shortcut = ui.ctx().format_shortcut(&OPEN);
-            if ui::action_button(ui, Some(Icon::FileText), "Open file…", false, None)
-                .on_hover_text(format!("Open a Markdown or JSONL file ({shortcut})"))
-                .clicked()
-            {
-                self.pick(ui.ctx(), false);
-            }
-            if ui::action_button(ui, Some(Icon::FolderOpen), "Open folder…", false, None).clicked()
-            {
-                self.pick(ui.ctx(), true);
-            }
-            let new = ui::action_button(ui, Some(Icon::Plus), "New", false, None);
-            egui::Popup::menu(&new).show(|ui| {
-                ui.set_min_width(170.0);
-                if ui.button("Markdown document…").clicked() {
-                    self.pick_new(ui.ctx(), Format::Markdown);
-                }
-                if ui.button("JSONL table…").clicked() {
-                    self.pick_new(ui.ctx(), Format::Jsonl);
-                }
-            });
-
-            if let Some(document) = &self.document {
-                ui::separator(ui);
-                ui::format_badge(ui, document.format().badge());
-                let name = document
-                    .path()
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                ui.add(
-                    egui::Label::new(RichText::new(name).size(12.5).color(theme::TEXT_SECONDARY))
-                        .truncate(),
-                )
-                .on_hover_text(document.path().display().to_string());
-                ui::separator(ui);
-            }
-            let mut mode_change = None;
-            match &mut self.document {
-                Some(Document::Markdown(view)) => mode_change = view.toolbar(ui),
-                Some(Document::Table(view)) => {
-                    let mut mode = view.mode;
-                    let choices: Vec<(TableMode, &str, SegmentMark, &str)> = if view.writable() {
-                        vec![
-                            (
-                                TableMode::Read,
-                                "Read",
-                                SegmentMark::Icon(Icon::BookOpen),
-                                "Read the table without changing it",
-                            ),
-                            (
-                                TableMode::Edit,
-                                "Edit",
-                                SegmentMark::Icon(Icon::Pencil),
-                                "Edit cells, rows and columns",
-                            ),
-                        ]
-                    } else {
-                        vec![(
-                            TableMode::Read,
-                            "Read only",
-                            SegmentMark::Icon(Icon::BookOpen),
-                            "This file cannot be changed",
-                        )]
-                    };
-                    if ui::layout_segments(ui, &mut mode, &choices) {
-                        view.mode = mode;
-                    }
-                    let (filters, wrap) = (view.show_filters, view.wrap);
-                    view.toolbar(ui);
-                    if (filters, wrap) != (view.show_filters, view.wrap) {
-                        self.settings.table_filters = view.show_filters;
-                        self.settings.table_wrap = view.wrap;
-                        self.save_settings();
-                    }
-                }
-                None => {}
-            }
-            if let Some(mode) = mode_change {
-                self.settings.markdown_mode = mode;
-                self.save_settings();
-            }
+            // From the right: the panel toggle and the document's own controls. The files toggle
+            // and the file name take what is left.
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                if self.document.is_some()
-                    && ui::icon_button(
+                let mut mode_change = None;
+                let mut toggle_inspector = false;
+                if let Some(document) = &mut self.document {
+                    let tooltip = match document {
+                        Document::Markdown(_) => "Show or hide the outline",
+                        Document::Table(_) => "Show or hide the column details",
+                    };
+                    if ui::icon_button(
                         ui,
                         Icon::InspectorRight,
-                        "Toggle inspector panel",
+                        "Toggle details panel",
                         self.settings.show_inspector,
-                        "Toggle inspector panel",
+                        tooltip,
                     )
                     .clicked()
-                {
+                    {
+                        toggle_inspector = true;
+                    }
+                    ui::separator(ui);
+                    match document {
+                        Document::Markdown(view) => mode_change = view.toolbar(ui),
+                        Document::Table(view) => {
+                            let (filters, wrap) = (view.show_filters, view.wrap);
+                            view.toolbar(ui);
+                            if (filters, wrap) != (view.show_filters, view.wrap) {
+                                self.settings.table_filters = view.show_filters;
+                                self.settings.table_wrap = view.wrap;
+                                self.save_settings();
+                            }
+                        }
+                    }
+                }
+                if toggle_inspector {
                     self.settings.show_inspector = !self.settings.show_inspector;
                     self.save_settings();
                 }
+                if let Some(mode) = mode_change {
+                    self.settings.markdown_mode = mode;
+                    self.save_settings();
+                }
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    if ui::icon_button(
+                        ui,
+                        Icon::SidebarLeft,
+                        "Toggle files panel",
+                        self.settings.show_sidebar,
+                        "Show or hide the files",
+                    )
+                    .clicked()
+                    {
+                        self.settings.show_sidebar = !self.settings.show_sidebar;
+                        self.save_settings();
+                    }
+                    if let Some(document) = &self.document {
+                        let read_only = !document.writable();
+                        let badge = if read_only {
+                            ui::badge_width(ui, READ_ONLY) + 8.0
+                        } else {
+                            0.0
+                        };
+                        let name = document
+                            .path()
+                            .file_name()
+                            .map(|name| name.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        ui.allocate_ui_with_layout(
+                            vec2((ui.available_width() - badge).max(40.0), 28.0),
+                            Layout::left_to_right(Align::Center),
+                            |ui| {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(name).size(13.0).color(theme::TEXT),
+                                    )
+                                    .truncate(),
+                                )
+                                .on_hover_text(document.path().display().to_string());
+                            },
+                        );
+                        if read_only {
+                            ui::format_badge(ui, READ_ONLY)
+                                .on_hover_text("This file cannot be changed");
+                        }
+                    }
+                });
             });
         });
     }
 
     fn sidebar(&mut self, ui: &mut egui::Ui) {
-        let documents = self.entries.iter().filter(|entry| !entry.folder).count();
-        ui::panel_header(
-            ui,
-            "FILES",
-            &format!(
-                "{documents} {}",
-                if documents == 1 { "file" } else { "files" }
-            ),
-        );
-        let Some(folder) = self.settings.folder.clone() else {
+        let folder = self.settings.folder.clone();
+        let mut navigate = None;
+        let mut action = None;
+        ui::panel_bar(ui, |ui| {
+            if let Some(folder) = &folder {
+                let parent = folder.parent().map(Path::to_path_buf);
+                ui.add_enabled_ui(parent.is_some(), |ui| {
+                    if ui::sized_icon_button(
+                        ui,
+                        Icon::ChevronUp,
+                        "Parent folder",
+                        false,
+                        "Parent folder",
+                        24.0,
+                    )
+                    .clicked()
+                    {
+                        navigate = parent.clone();
+                    }
+                });
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                let more =
+                    ui::sized_icon_button(ui, Icon::More, "Folder menu", false, "More", 24.0);
+                let shortcut = ui.ctx().format_shortcut(&OPEN);
+                egui::Popup::menu(&more).frame(ui::menu_frame()).show(|ui| {
+                    let picked = ui::menu_items(
+                        ui,
+                        &[
+                            MenuEntry::Action("Open folder…"),
+                            MenuEntry::Shortcut("Open file…", &shortcut),
+                            MenuEntry::Separator,
+                            MenuEntry::Check("Show hidden files", self.settings.show_hidden),
+                            MenuEntry::Check("Newest first", self.settings.newest_first),
+                        ],
+                    );
+                    let picked = match picked {
+                        Some(0) => Some(SidebarAction::OpenFolder),
+                        Some(1) => Some(SidebarAction::OpenFile),
+                        Some(3) => Some(SidebarAction::ToggleHidden),
+                        Some(4) => Some(SidebarAction::ToggleNewest),
+                        _ => None,
+                    };
+                    if picked.is_some() {
+                        action = picked;
+                    }
+                });
+                let new = ui::sized_icon_button(
+                    ui,
+                    Icon::Plus,
+                    "New file",
+                    false,
+                    "New document or table",
+                    24.0,
+                );
+                egui::Popup::menu(&new).frame(ui::menu_frame()).show(|ui| {
+                    let picked = ui::menu_items(
+                        ui,
+                        &[
+                            MenuEntry::Action("Markdown document…"),
+                            MenuEntry::Action("JSONL table…"),
+                        ],
+                    );
+                    match picked {
+                        Some(0) => action = Some(SidebarAction::New(Format::Markdown)),
+                        Some(1) => action = Some(SidebarAction::New(Format::Jsonl)),
+                        _ => {}
+                    }
+                });
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| match &folder {
+                    Some(folder) => {
+                        let name = folder.file_name().map_or_else(
+                            || folder.display().to_string(),
+                            |name| name.to_string_lossy().into_owned(),
+                        );
+                        ui.add(
+                            egui::Label::new(RichText::new(name).size(12.5).color(theme::TEXT))
+                                .truncate(),
+                        )
+                        .on_hover_text(folder.display().to_string());
+                    }
+                    None => ui::panel_title(ui, "FILES"),
+                });
+            });
+        });
+        match action {
+            Some(SidebarAction::OpenFolder) => self.pick(ui.ctx(), true),
+            Some(SidebarAction::OpenFile) => self.pick(ui.ctx(), false),
+            Some(SidebarAction::New(format)) => self.pick_new(ui.ctx(), format),
+            Some(SidebarAction::ToggleHidden) => {
+                self.settings.show_hidden = !self.settings.show_hidden;
+                self.save_settings();
+                self.listed = None;
+            }
+            Some(SidebarAction::ToggleNewest) => {
+                self.settings.newest_first = !self.settings.newest_first;
+                self.save_settings();
+                self.listed = None;
+            }
+            None => {}
+        }
+        ui.spacing_mut().item_spacing.y = 0.0;
+        if folder.is_none() {
             egui::Frame::new()
                 .inner_margin(egui::Margin::symmetric(12, 12))
                 .show(ui, |ui| {
@@ -543,83 +610,7 @@ impl App {
                     );
                 });
             return;
-        };
-        let mut navigate = None;
-        egui::Frame::new()
-            .inner_margin(egui::Margin::symmetric(8, 6))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    let parent = folder.parent().map(Path::to_path_buf);
-                    ui.add_enabled_ui(parent.is_some(), |ui| {
-                        if ui::sized_icon_button(
-                            ui,
-                            Icon::ChevronUp,
-                            "Parent folder",
-                            false,
-                            "Parent folder",
-                            24.0,
-                        )
-                        .clicked()
-                        {
-                            navigate = parent.clone();
-                        }
-                    });
-                    let name = folder.file_name().map_or_else(
-                        || folder.display().to_string(),
-                        |name| name.to_string_lossy().into_owned(),
-                    );
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.spacing_mut().item_spacing.x = 2.0;
-                        let hidden = self.settings.show_hidden;
-                        if ui::sized_icon_button(
-                            ui,
-                            if hidden { Icon::Eye } else { Icon::EyeOff },
-                            "Show hidden files",
-                            hidden,
-                            if hidden {
-                                "Hide hidden files"
-                            } else {
-                                "Show hidden files"
-                            },
-                            24.0,
-                        )
-                        .clicked()
-                        {
-                            self.settings.show_hidden = !hidden;
-                            self.save_settings();
-                            self.listed = None;
-                        }
-                        let newest = self.settings.newest_first;
-                        if ui::sized_icon_button(
-                            ui,
-                            Icon::Clock,
-                            "Newest first",
-                            newest,
-                            if newest {
-                                "Sort by name"
-                            } else {
-                                "Sort newest first"
-                            },
-                            24.0,
-                        )
-                        .clicked()
-                        {
-                            self.settings.newest_first = !newest;
-                            self.save_settings();
-                            self.listed = None;
-                        }
-                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                            ui.add(
-                                egui::Label::new(RichText::new(name).size(12.5).color(theme::TEXT))
-                                    .truncate(),
-                            )
-                            .on_hover_text(folder.display().to_string());
-                        });
-                    });
-                });
-            });
-        ui::hairline(ui);
+        }
         if let Some(error) = &self.listing_error {
             egui::Frame::new()
                 .inner_margin(egui::Margin::symmetric(10, 10))
@@ -637,9 +628,10 @@ impl App {
             .auto_shrink(false)
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
+                ui.add_space(4.0);
                 if self.entries.is_empty() && self.listing_error.is_none() {
                     egui::Frame::new()
-                        .inner_margin(egui::Margin::symmetric(12, 10))
+                        .inner_margin(egui::Margin::symmetric(12, 6))
                         .show(ui, |ui| {
                             ui.label(
                                 RichText::new("No Markdown files or tables here.")
@@ -673,97 +665,70 @@ impl App {
             match &mut self.document {
                 Some(Document::Markdown(view)) => view.status(ui),
                 Some(Document::Table(view)) => view.status(ui),
-                None => {
-                    ui.label(
-                        RichText::new("Markdown and JSONL tables · Saved as you type")
-                            .size(11.5)
-                            .color(theme::MUTED),
-                    );
-                }
+                None => {}
             }
         });
     }
 
     fn empty(&mut self, ui: &mut egui::Ui) {
         let area = ui.max_rect();
-        let height = if self.error.is_some() { 400.0 } else { 340.0 };
+        let height = if self.error.is_some() { 400.0 } else { 330.0 };
         let card = Align2::CENTER_CENTER
-            .align_size_within_rect(vec2(440.0_f32.min(area.width() - 32.0), height), area);
+            .align_size_within_rect(vec2(380.0_f32.min(area.width() - 32.0), height), area);
         ui.scope_builder(UiBuilder::new().max_rect(card), |ui| {
             ui::card_frame().show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.vertical_centered(|ui| {
-                    let (mark, _) = ui.allocate_exact_size(vec2(52.0, 52.0), Sense::hover());
+                    let (mark, _) = ui.allocate_exact_size(vec2(56.0, 56.0), Sense::hover());
                     ui::paint_icon(ui.painter(), mark, Icon::BrandMark, theme::TEXT);
-                    ui.add_space(10.0);
-                    let title = if self.settings.folder.is_some() {
+                    ui.add_space(12.0);
+                    let title = if self.settings.folder.is_some() && self.settings.show_sidebar {
                         "Choose a file on the left"
                     } else {
-                        "Open a Markdown file or table"
+                        "Open a Markdown file or JSONL table"
                     };
-                    ui.label(RichText::new(title).size(17.0).color(theme::TEXT));
-                    ui.add_space(4.0);
-                    ui.label(
-                        RichText::new("Markdown documents and JSONL tables · Saved as you type")
-                            .size(12.0)
-                            .color(theme::MUTED),
-                    );
+                    ui.label(RichText::new(title).size(16.0).color(theme::TEXT));
                     if let Some(error) = &self.error {
                         ui.add_space(12.0);
                         ui::message_box(ui, Severity::Error, error);
                     }
-                    ui.add_space(14.0);
-                    let shortcut = ui.ctx().format_shortcut(&OPEN);
-                    if ui::action_button(
-                        ui,
-                        Some(Icon::FileText),
-                        "Open file…",
-                        true,
-                        Some(&shortcut),
-                    )
-                    .clicked()
-                    {
-                        self.pick(ui.ctx(), false);
-                    }
-                    ui.add_space(14.0);
-                    ui::hairline(ui);
-                    ui.add_space(12.0);
+                    ui.add_space(18.0);
                 });
-                if ui::card_link(
-                    ui,
-                    Icon::FolderOpen,
-                    "Open folder…",
-                    "List its Markdown files and tables",
-                )
-                .clicked()
+                ui.spacing_mut().item_spacing.y = 6.0;
+                let shortcut = ui.ctx().format_shortcut(&OPEN);
+                if ui::action_row(ui, Icon::FileText, "Open file…", Some(&shortcut), true).clicked()
                 {
+                    self.pick(ui.ctx(), false);
+                }
+                if ui::action_row(ui, Icon::FolderOpen, "Open folder…", None, false).clicked() {
                     self.pick(ui.ctx(), true);
                 }
-                ui.add_space(6.0);
-                if ui::card_link(
-                    ui,
-                    Icon::FileText,
-                    "New Markdown document",
-                    "Read, edit or both side by side",
-                )
-                .clicked()
+                if ui::action_row(ui, Icon::Plus, "New Markdown document…", None, false).clicked()
                 {
                     self.pick_new(ui.ctx(), Format::Markdown);
                 }
-                ui.add_space(6.0);
-                if ui::card_link(
-                    ui,
-                    Icon::Table,
-                    "New JSONL table",
-                    "One JSON object per line",
-                )
-                .clicked()
-                {
+                if ui::action_row(ui, Icon::Table, "New JSONL table…", None, false).clicked() {
                     self.pick_new(ui.ctx(), Format::Jsonl);
                 }
+                ui.add_space(10.0);
+                ui.vertical_centered(|ui| {
+                    ui.label(
+                        RichText::new("You can also drop a file or folder here.")
+                            .size(12.0)
+                            .color(theme::MUTED),
+                    );
+                });
             });
         });
     }
+}
+
+enum SidebarAction {
+    OpenFolder,
+    OpenFile,
+    New(Format),
+    ToggleHidden,
+    ToggleNewest,
 }
 
 fn file_row(ui: &mut egui::Ui, entry: &Entry, selected: bool) -> egui::Response {
@@ -840,14 +805,16 @@ impl eframe::App for App {
             )
             .show_separator_line(true)
             .show(ui, |ui| self.toolbar(ui));
-        egui::Panel::bottom("status")
-            .frame(
-                egui::Frame::new()
-                    .fill(theme::BACKGROUND)
-                    .inner_margin(egui::Margin::symmetric(10, 4)),
-            )
-            .show_separator_line(true)
-            .show(ui, |ui| self.status(ui));
+        if self.document.is_some() {
+            egui::Panel::bottom("status")
+                .frame(
+                    egui::Frame::new()
+                        .fill(theme::BACKGROUND)
+                        .inner_margin(egui::Margin::symmetric(10, 4)),
+                )
+                .show_separator_line(true)
+                .show(ui, |ui| self.status(ui));
+        }
         if self.settings.show_sidebar {
             let max = if window_w < 960.0 {
                 200.0
@@ -875,22 +842,19 @@ impl eframe::App for App {
                 .resizable(true)
                 .show_separator_line(true)
                 .show(ui, |ui| {
-                    let kind = match &self.document {
-                        Some(Document::Markdown(_)) => "MARKDOWN",
-                        _ => "TABLE",
+                    let title = match &self.document {
+                        Some(Document::Markdown(_)) => "OUTLINE",
+                        _ => "COLUMN",
                     };
-                    ui::panel_header(ui, "INSPECTOR", kind);
+                    ui::panel_bar(ui, |ui| ui::panel_title(ui, title));
+                    ui.spacing_mut().item_spacing.y = 0.0;
                     egui::ScrollArea::vertical()
                         .id_salt("inspector")
                         .auto_shrink(false)
-                        .show(ui, |ui| {
-                            egui::Frame::new()
-                                .inner_margin(egui::Margin::symmetric(10, 10))
-                                .show(ui, |ui| match &mut self.document {
-                                    Some(Document::Markdown(view)) => view.inspector(ui),
-                                    Some(Document::Table(view)) => view.inspector(ui),
-                                    None => {}
-                                });
+                        .show(ui, |ui| match &mut self.document {
+                            Some(Document::Markdown(view)) => view.inspector(ui),
+                            Some(Document::Table(view)) => view.inspector(ui),
+                            None => {}
                         });
                 });
         }
@@ -898,23 +862,10 @@ impl eframe::App for App {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(theme::BACKGROUND))
             .show(ui, |ui| {
-                if let Some(error) = self.error.clone().filter(|_| self.document.is_some()) {
-                    egui::Frame::new()
-                        .inner_margin(egui::Margin::symmetric(12, 6))
-                        .fill(theme::ERROR_BG)
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.horizontal(|ui| {
-                                ui::status_pill(ui, Severity::Error, &error);
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if ui::icon_button(ui, Icon::Close, "Dismiss", false, "Dismiss")
-                                        .clicked()
-                                    {
-                                        self.error = None;
-                                    }
-                                });
-                            });
-                        });
+                if let Some(error) = self.error.clone().filter(|_| self.document.is_some())
+                    && ui::banner(ui, Severity::Error, &error, None, true).dismiss
+                {
+                    self.error = None;
                 }
                 match &mut self.document {
                     Some(Document::Markdown(view)) => follow = view.show(ui),
