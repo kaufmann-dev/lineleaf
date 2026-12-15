@@ -1,0 +1,2 @@
+# Test data is compared byte for byte, so it keeps its line endings on every platform.
+tests/fixtures/** -text

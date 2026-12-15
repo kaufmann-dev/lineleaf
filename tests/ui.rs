@@ -201,3 +201,24 @@ fn a_change_made_elsewhere_is_never_overwritten() {
         "Hosting elsewhere"
     );
 }
+
+#[test]
+fn crlf_files_keep_their_line_endings() {
+    let mut fixture = fixture("sample.md");
+    let path = fixture.folder.path().join("crlf.md");
+    let original = read(fixture.folder.path().join("sample.md")).replace('\n', "\r\n");
+    std::fs::write(&path, &original).unwrap();
+    let harness = &mut fixture.harness;
+    harness.state_mut().open(path.clone());
+    settle(harness);
+    harness.get_by_label("Edit").click();
+    harness.run_steps(3);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::End);
+    harness.event(Event::Text("Added.\n".into()));
+    harness.run_steps(2);
+    wait_for(harness, "the autosave", |app| {
+        app.markdown()
+            .is_some_and(|view| view.path() == path && !view.is_dirty())
+    });
+    assert_eq!(read(path), format!("{original}Added.\r\n"));
+}
