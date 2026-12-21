@@ -48,6 +48,9 @@ const ADD_ROW_HEIGHT: f32 = 34.0;
 const WRAP_LINES: usize = 12;
 const PAD_X: f32 = 12.0;
 const CHECK_INTERVAL: Duration = Duration::from_secs(2);
+const UNDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
+const REDO: KeyboardShortcut =
+    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
 const FIND: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::F);
 /// The keys a cell editor handles itself: egui would otherwise take Tab and Esc to move or drop
 /// the focus before the editor sees them, and Esc would save instead of cancel.
@@ -1182,13 +1185,15 @@ impl TableView {
         }
         ui::separator(ui);
         let locked = self.locked();
+        let redo_tip = format!("Redo ({})", ui.ctx().format_shortcut(&REDO));
+        let undo_tip = format!("Undo ({})", ui.ctx().format_shortcut(&UNDO));
         ui.add_enabled_ui(!locked && !self.redo.is_empty(), |ui| {
-            if ui::icon_button(ui, Icon::Redo, "Redo", false, "Redo (Ctrl+Shift+Z)").clicked() {
+            if ui::icon_button(ui, Icon::Redo, "Redo", false, &redo_tip).clicked() {
                 self.redo();
             }
         });
         ui.add_enabled_ui(!locked && !self.undo.is_empty(), |ui| {
-            if ui::icon_button(ui, Icon::Undo, "Undo", false, "Undo (Ctrl+Z)").clicked() {
+            if ui::icon_button(ui, Icon::Undo, "Undo", false, &undo_tip).clicked() {
                 self.undo();
             }
         });
@@ -1449,13 +1454,9 @@ impl TableView {
         // Undo and redo when no text field has the focus.
         if focused.is_none() || grid_focused {
             let (redo, undo) = ui.input_mut(|input| {
-                let redo = input.consume_shortcut(&KeyboardShortcut::new(
-                    Modifiers::COMMAND | Modifiers::SHIFT,
-                    Key::Z,
-                )) || input
-                    .consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::Y));
-                let undo =
-                    input.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::Z));
+                let redo = input.consume_shortcut(&REDO)
+                    || input.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::Y));
+                let undo = input.consume_shortcut(&UNDO);
                 (redo, undo)
             });
             if redo {

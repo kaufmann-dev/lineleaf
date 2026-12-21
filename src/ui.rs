@@ -584,7 +584,7 @@ pub fn layout_segments<T: PartialEq + Copy>(
     choices: &[(T, &str, SegmentMark, &str)],
 ) -> bool {
     const PAD: f32 = 2.0;
-    let font = FontId::proportional(12.5);
+    let font = FontId::proportional(11.5);
     let galleys: Vec<_> = choices
         .iter()
         .map(|(_, name, ..)| {
@@ -856,7 +856,7 @@ pub fn separator(ui: &mut Ui) {
     ui.painter().vline(
         rect.center().x,
         rect.y_range(),
-        Stroke::new(1.0, theme::BORDER_SUBTLE),
+        Stroke::new(1.0, theme::BORDER),
     );
 }
 

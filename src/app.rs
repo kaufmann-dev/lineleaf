@@ -674,25 +674,34 @@ impl App {
         let area = ui.max_rect();
         let height = if self.error.is_some() { 400.0 } else { 330.0 };
         let card = Align2::CENTER_CENTER
-            .align_size_within_rect(vec2(380.0_f32.min(area.width() - 32.0), height), area);
+            .align_size_within_rect(vec2(456.0_f32.min(area.width() - 32.0), height), area);
         ui.scope_builder(UiBuilder::new().max_rect(card), |ui| {
             ui::card_frame().show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.vertical_centered(|ui| {
-                    let (mark, _) = ui.allocate_exact_size(vec2(56.0, 56.0), Sense::hover());
+                    let (mark, _) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::hover());
                     ui::paint_icon(ui.painter(), mark, Icon::BrandMark, theme::TEXT);
-                    ui.add_space(12.0);
-                    let title = if self.settings.folder.is_some() && self.settings.show_sidebar {
-                        "Choose a file on the left"
-                    } else {
-                        "Open a Markdown file or JSONL table"
-                    };
-                    ui.label(RichText::new(title).size(16.0).color(theme::TEXT));
+                    ui.add_space(10.0);
+                    let (title, subtitle) =
+                        if self.settings.folder.is_some() && self.settings.show_sidebar {
+                            (
+                                "Choose a file on the left",
+                                "You can also drop a file or folder here",
+                            )
+                        } else {
+                            (
+                                "Drop a file or folder here",
+                                "Markdown documents and JSONL tables",
+                            )
+                        };
+                    ui.label(RichText::new(title).size(17.0).color(theme::TEXT));
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(subtitle).size(12.0).color(theme::MUTED));
                     if let Some(error) = &self.error {
                         ui.add_space(12.0);
                         ui::message_box(ui, Severity::Error, error);
                     }
-                    ui.add_space(18.0);
+                    ui.add_space(14.0);
                 });
                 ui.spacing_mut().item_spacing.y = 6.0;
                 let shortcut = ui.ctx().format_shortcut(&OPEN);
@@ -710,14 +719,6 @@ impl App {
                 if ui::action_row(ui, Icon::Table, "New JSONL table…", None, false).clicked() {
                     self.pick_new(ui.ctx(), Format::Jsonl);
                 }
-                ui.add_space(10.0);
-                ui.vertical_centered(|ui| {
-                    ui.label(
-                        RichText::new("You can also drop a file or folder here.")
-                            .size(12.0)
-                            .color(theme::MUTED),
-                    );
-                });
             });
         });
     }
@@ -888,7 +889,7 @@ impl eframe::App for App {
                 0.0,
                 Color32::from_rgba_unmultiplied(13, 15, 19, 214),
             );
-            let card = Align2::CENTER_CENTER.align_size_within_rect(vec2(320.0, 130.0), screen);
+            let card = Align2::CENTER_CENTER.align_size_within_rect(vec2(320.0, 148.0), screen);
             painter.rect(
                 card,
                 theme::RADIUS,
@@ -898,15 +899,15 @@ impl eframe::App for App {
             );
             ui::paint_icon(
                 &painter,
-                Rect::from_center_size(card.center() - vec2(0.0, 20.0), vec2(30.0, 30.0)),
-                Icon::FileText,
+                Rect::from_center_size(card.center() - vec2(0.0, 22.0), vec2(32.0, 32.0)),
+                Icon::FolderOpen,
                 theme::TEXT,
             );
             painter.text(
-                card.center() + vec2(0.0, 18.0),
+                card.center() + vec2(0.0, 20.0),
                 Align2::CENTER_CENTER,
                 "Drop a file or folder to open",
-                FontId::proportional(15.0),
+                FontId::proportional(16.0),
                 theme::TEXT,
             );
         }
