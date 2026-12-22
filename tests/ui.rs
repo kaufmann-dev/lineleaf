@@ -325,6 +325,65 @@ fn escape_cancels_and_tab_keeps_a_cell_edit() {
 }
 
 #[test]
+fn arrow_keys_keep_the_keyboard_in_the_table() {
+    let mut fixture = fixture("table.jsonl");
+    let harness = &mut fixture.harness;
+    harness
+        .state_mut()
+        .table_mut()
+        .unwrap()
+        .select_cell(0, "name");
+    harness.run_steps(2);
+    for key in [
+        Key::ArrowDown,
+        Key::ArrowDown,
+        Key::ArrowRight,
+        Key::ArrowLeft,
+    ] {
+        harness.key_press(key);
+        harness.run_steps(2);
+    }
+    harness.key_press(Key::Enter);
+    harness.run_steps(2);
+    assert!(harness.state().table().unwrap().is_editing());
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    harness.event(Event::Text("Changed".into()));
+    harness.run_steps(2);
+    harness.key_press(Key::Enter);
+    harness.run_steps(2);
+    let table = harness.state().table().unwrap();
+    assert_eq!(table.document().cell(2, "name").unwrap().text, "Changed");
+}
+
+#[test]
+fn a_cell_is_copied_right_after_the_click() {
+    let mut fixture = fixture("table.jsonl");
+    let harness = &mut fixture.harness;
+    let head = harness
+        .get_by_role_and_label(egui::accesskit::Role::ColumnHeader, "name")
+        .rect();
+    let pos = egui::pos2(head.left() + 40.0, head.bottom() + 14.0);
+    harness.event(Event::PointerMoved(pos));
+    harness.step();
+    for pressed in [true, false] {
+        harness.event(Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        harness.step();
+    }
+    harness.event(Event::Copy);
+    harness.step();
+    let commands = &harness.output().platform_output.commands;
+    assert!(
+        commands.contains(&egui::OutputCommand::CopyText("Hosting".into())),
+        "{commands:?}"
+    );
+}
+
+#[test]
 fn ctrl_f_searches_and_escape_clears() {
     let mut fixture = fixture("table.jsonl");
     let harness = &mut fixture.harness;

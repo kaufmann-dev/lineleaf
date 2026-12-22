@@ -60,6 +60,14 @@ const EDITOR_KEYS: egui::EventFilter = egui::EventFilter {
     vertical_arrows: true,
     escape: true,
 };
+/// The keys the table handles itself: egui would otherwise also use the arrow keys to move the focus
+/// from the table to a button, which the next Enter would press.
+const GRID_KEYS: egui::EventFilter = egui::EventFilter {
+    tab: false,
+    horizontal_arrows: true,
+    vertical_arrows: true,
+    escape: false,
+};
 
 fn text_font() -> FontId {
     FontId::proportional(13.0)
@@ -1447,7 +1455,9 @@ impl TableView {
     fn handle_keys(&mut self, ui: &mut Ui) {
         let grid_id = grid_id(&self.path);
         let focused = ui.memory(|memory| memory.focused());
-        let grid_focused = focused == Some(grid_id);
+        // A click selects a cell one frame before the table gets the focus. A key pressed in between
+        // is already meant for the table.
+        let grid_focused = focused == Some(grid_id) || (self.focus_grid && focused.is_none());
         if self.column_dialog.is_some() || self.editor.is_some() {
             return;
         }
@@ -1601,6 +1611,7 @@ impl TableView {
                     ui.memory_mut(|memory| memory.request_focus(grid_id));
                     self.focus_grid = false;
                 }
+                ui.memory_mut(|memory| memory.set_focus_lock_filter(grid_id, GRID_KEYS));
                 let body_clip = Rect::from_min_max(
                     pos2(visible.left() + gutter, visible.top() + head),
                     visible.max,
