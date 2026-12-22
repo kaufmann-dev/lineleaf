@@ -447,7 +447,14 @@ impl App {
                     self.save_settings();
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    let (mark, _) = ui.allocate_exact_size(vec2(24.0, 28.0), Sense::hover());
+                    ui::paint_icon(
+                        ui.painter(),
+                        Rect::from_center_size(mark.center(), vec2(22.0, 22.0)),
+                        Icon::BrandMark,
+                        theme::TEXT,
+                    );
                     if ui::icon_button(
                         ui,
                         Icon::SidebarLeft,
@@ -665,7 +672,13 @@ impl App {
             match &mut self.document {
                 Some(Document::Markdown(view)) => view.status(ui),
                 Some(Document::Table(view)) => view.status(ui),
-                None => {}
+                None => {
+                    ui.label(
+                        RichText::new("Open or drop a Markdown file or JSONL table to begin")
+                            .size(11.5)
+                            .color(theme::MUTED),
+                    );
+                }
             }
         });
     }
@@ -806,16 +819,14 @@ impl eframe::App for App {
             )
             .show_separator_line(true)
             .show(ui, |ui| self.toolbar(ui));
-        if self.document.is_some() {
-            egui::Panel::bottom("status")
-                .frame(
-                    egui::Frame::new()
-                        .fill(theme::BACKGROUND)
-                        .inner_margin(egui::Margin::symmetric(10, 4)),
-                )
-                .show_separator_line(true)
-                .show(ui, |ui| self.status(ui));
-        }
+        egui::Panel::bottom("status")
+            .frame(
+                egui::Frame::new()
+                    .fill(theme::BACKGROUND)
+                    .inner_margin(egui::Margin::symmetric(10, 4)),
+            )
+            .show_separator_line(true)
+            .show(ui, |ui| self.status(ui));
         if self.settings.show_sidebar {
             let max = if window_w < 960.0 {
                 200.0
