@@ -404,6 +404,31 @@ fn escape_cancels_and_tab_keeps_a_cell_edit() {
 }
 
 #[test]
+fn shift_enter_adds_a_line_to_a_cell() {
+    let mut fixture = fixture("table.jsonl");
+    let harness = &mut fixture.harness;
+    harness
+        .state_mut()
+        .table_mut()
+        .unwrap()
+        .select_cell(0, "name");
+    harness.run_steps(2);
+    harness.key_press(Key::Enter);
+    harness.run_steps(2);
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::Enter);
+    harness.run_steps(2);
+    harness.event(Event::Text("Berlin".into()));
+    harness.run_steps(2);
+    harness.key_press(Key::Enter);
+    harness.run_steps(2);
+    let table = harness.state().table().unwrap();
+    assert_eq!(
+        table.document().cell(0, "name").unwrap().text,
+        "Hosting\nBerlin"
+    );
+}
+
+#[test]
 fn arrow_keys_choose_a_value_under_a_resting_pointer() {
     let mut fixture = fixture("table.jsonl");
     let harness = &mut fixture.harness;

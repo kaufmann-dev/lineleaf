@@ -2275,7 +2275,10 @@ impl TableView {
             ui.input_mut(|input| {
                 if input.consume_key(Modifiers::NONE, Key::Escape) {
                     Some(GridAction::Cancel)
-                } else if enter && input.consume_key(Modifiers::NONE, Key::Enter) {
+                } else if enter
+                    && !input.modifiers.shift
+                    && input.consume_key(Modifiers::NONE, Key::Enter)
+                {
                     Some(GridAction::Finish(Move::Down))
                 } else if input.consume_key(Modifiers::SHIFT, Key::Tab) {
                     Some(GridAction::Finish(Move::Left))

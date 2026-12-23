@@ -76,16 +76,16 @@ the right lists the headings.
 Each line that is a JSON object is a row, and its keys are the columns. Lines that are not objects stay in the file and
 are counted at the bottom.
 
-| Action             | How                                                                         |
-| ------------------ | --------------------------------------------------------------------------- |
-| Edit a cell        | Type, press Enter or F2, or click a selected cell; Enter saves, Esc cancels |
-| Move               | Arrow keys, Tab, Home, End, Page Up, Page Down                              |
-| Clear, copy, paste | Delete, Ctrl+C, Ctrl+X, Ctrl+V                                              |
-| Undo, redo         | Ctrl+Z, Ctrl+Shift+Z                                                        |
-| Search             | Ctrl+F or the search field shows the matching rows; Esc clears it           |
-| Sort               | Click a column name: ascending, descending, off                             |
-| Filter             | The funnel shows a filter row: text, or `=`, `!=`, `>`, `>=`, `<`, `<=`     |
-| Rows and columns   | The ⋮ menus, a right click, or **Add row** and **+**                        |
+| Action             | How                                                                                                  |
+| ------------------ | ---------------------------------------------------------------------------------------------------- |
+| Edit a cell        | Type, press Enter or F2, or click a selected cell; Enter saves, Shift+Enter adds a line, Esc cancels |
+| Move               | Arrow keys, Tab, Home, End, Page Up, Page Down                                                       |
+| Clear, copy, paste | Delete, Ctrl+C, Ctrl+X, Ctrl+V                                                                       |
+| Undo, redo         | Ctrl+Z, Ctrl+Shift+Z                                                                                 |
+| Search             | Ctrl+F or the search field shows the matching rows; Esc clears it                                    |
+| Sort               | Click a column name: ascending, descending, off                                                      |
+| Filter             | The funnel shows a filter row: text, or `=`, `!=`, `>`, `>=`, `<`, `<=`                              |
+| Rows and columns   | The ⋮ menus, a right click, or **Add row** and **+**                                                 |
 
 Columns show their values by kind: numbers align at the decimal point, dates are shown and entered as `DD.MM.YYYY` and
 stored as `YYYY-MM-DD`, true and false are checkboxes, repeated short values are coloured chips, and lists of text are
