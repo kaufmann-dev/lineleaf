@@ -341,7 +341,8 @@ impl Reader {
                         links: &doc.links,
                         action: &mut action,
                     };
-                    show_block(ui, block, &mut context, first, 0);
+                    // Ids that do not depend on which sections are laid out.
+                    ui.push_id(index, |ui| show_block(ui, block, &mut context, first, 0));
                     heights.push(ui.cursor().top() - start);
                 }
                 ui.add_space(48.0);
@@ -770,7 +771,7 @@ fn show_table(
     }
     let total: f32 = widths.iter().sum();
     egui::ScrollArea::horizontal()
-        .id_salt(("markdown-table", ui.cursor().top() as i32))
+        .id_salt(ui.next_auto_id())
         .auto_shrink([false, true])
         .show(ui, |ui| {
             ui.set_width(total.max(available));
