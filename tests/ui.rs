@@ -331,6 +331,20 @@ fn a_new_file_keeps_the_dots_in_its_name() {
 }
 
 #[test]
+fn a_link_to_a_folder_lists_it() {
+    let mut fixture = fixture("sample.md");
+    let folder = fixture.folder.path().to_path_buf();
+    std::fs::create_dir_all(folder.join("notes/inner")).unwrap();
+    std::fs::write(folder.join("link.md"), "[go](notes)\n").unwrap();
+    let harness = &mut fixture.harness;
+    harness.state_mut().open(folder.join("link.md"));
+    settle(harness);
+    harness.get_by_label("go").click();
+    harness.run_steps(4);
+    harness.get_by_label("inner");
+}
+
+#[test]
 fn undo_stays_within_the_open_document() {
     let mut fixture = fixture("sample.md");
     let path = fixture.folder.path().join("other.md");

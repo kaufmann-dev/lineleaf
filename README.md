@@ -67,9 +67,9 @@ editing are reloaded on their own.
 
 Switch between **Read**, **Edit** and **Split** (source and preview side by side) at the top right. The reader shows
 YAML frontmatter as a table, `$…$` and `$$…$$` math, `mermaid` diagrams, tables and local images. Links to other
-Markdown files and tables open in LineLeaf, links to headings jump there, web links open in the browser. Raw HTML is
-shown as text. Ctrl+F finds text: Enter and Shift+Enter step through the matches, Esc clears the search. The panel on
-the right lists the headings.
+Markdown files, tables and folders open in LineLeaf, links to headings jump there, web links open in the browser, and
+links to any other file show it in its folder. Raw HTML is shown as text. Ctrl+F finds text: Enter and Shift+Enter step
+through the matches, Esc clears the search. The panel on the right lists the headings.
 
 ## Tables
 

@@ -336,10 +336,12 @@ impl App {
                         self.set_folder(folder.to_path_buf());
                     }
                     self.open_file(path, fragment);
+                } else if path.is_dir() {
+                    self.open(path);
                 } else if path.exists() {
-                    if let Err(error) = open::that_detached(&path) {
+                    if let Err(error) = show_in_folder(&path) {
                         self.error =
-                            Some(format!("{} could not be opened: {error}", path.display()));
+                            Some(format!("{} could not be shown: {error}", path.display()));
                     }
                 } else {
                     self.error = Some(format!("{} does not exist.", path.display()));
@@ -804,6 +806,20 @@ enum SidebarAction {
     New(Format),
     ToggleHidden,
     ToggleNewest,
+}
+
+/// Shows a file in the system's file manager. It is not opened: a link in a document from
+/// elsewhere could start a program.
+fn show_in_folder(path: &Path) -> std::io::Result<()> {
+    // Opening a folder that is an app bundle would start the app.
+    #[cfg(target_os = "macos")]
+    return std::process::Command::new("open")
+        .arg("-R")
+        .arg(path)
+        .status()
+        .map(drop);
+    #[cfg(not(target_os = "macos"))]
+    open::that_detached(path.parent().unwrap_or(path))
 }
 
 fn file_row(ui: &mut egui::Ui, entry: &Entry, selected: bool) -> egui::Response {
