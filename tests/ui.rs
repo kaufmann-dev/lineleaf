@@ -453,6 +453,30 @@ fn a_cell_is_copied_right_after_the_click() {
 }
 
 #[test]
+fn keys_do_not_change_a_row_that_the_search_hides() {
+    let mut fixture = fixture("table.jsonl");
+    let harness = &mut fixture.harness;
+    harness
+        .state_mut()
+        .table_mut()
+        .unwrap()
+        .select_cell(0, "name");
+    harness.run_steps(2);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::F);
+    harness.run_steps(2);
+    harness.event(Event::Text("home".into()));
+    harness.run_steps(2);
+    harness.get_by_label("name column menu").click();
+    harness.run_steps(2);
+    harness.get_by_label("Sort ascending").click();
+    harness.run_steps(3);
+    harness.key_press(Key::Delete);
+    harness.run_steps(2);
+    let table = harness.state().table().unwrap();
+    assert_eq!(table.document().cell(0, "name").unwrap().text, "Hosting");
+}
+
+#[test]
 fn ctrl_f_searches_and_escape_clears() {
     let mut fixture = fixture("table.jsonl");
     let harness = &mut fixture.harness;

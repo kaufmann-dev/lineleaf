@@ -1479,7 +1479,12 @@ impl TableView {
                 self.undo();
             }
         }
-        if !grid_focused || self.selected.is_none() {
+        // A selected row that the search or a filter hides must not change unseen.
+        let shown = self
+            .selected
+            .as_ref()
+            .is_some_and(|position| self.view.contains(&position.id));
+        if !grid_focused || !shown {
             return;
         }
         let kind = self
