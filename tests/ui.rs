@@ -404,6 +404,33 @@ fn escape_cancels_and_tab_keeps_a_cell_edit() {
 }
 
 #[test]
+fn arrow_keys_choose_a_value_under_a_resting_pointer() {
+    let mut fixture = fixture("table.jsonl");
+    let harness = &mut fixture.harness;
+    harness
+        .state_mut()
+        .table_mut()
+        .unwrap()
+        .select_cell(0, "status");
+    harness.run_steps(2);
+    let head = harness
+        .get_by_role_and_label(egui::accesskit::Role::ColumnHeader, "status")
+        .rect();
+    harness.event(Event::PointerMoved(
+        head.left_bottom() + egui::vec2(40.0, 14.0),
+    ));
+    harness.run_steps(2);
+    harness.key_press(Key::Enter);
+    harness.run_steps(2);
+    harness.key_press(Key::ArrowDown);
+    harness.run_steps(2);
+    harness.key_press(Key::Enter);
+    harness.run_steps(2);
+    let table = harness.state().table().unwrap();
+    assert_eq!(table.document().cell(0, "status").unwrap().text, "paid");
+}
+
+#[test]
 fn arrow_keys_keep_the_keyboard_in_the_table() {
     let mut fixture = fixture("table.jsonl");
     let harness = &mut fixture.harness;

@@ -2407,14 +2407,17 @@ impl TableView {
             } => {
                 // The list takes the keyboard while it is open.
                 let count = choices.len() + 2;
-                ui.input_mut(|input| {
+                let before = *highlighted;
+                let pointer_moved = ui.input_mut(|input| {
                     if input.consume_key(Modifiers::NONE, Key::ArrowDown) {
                         *highlighted = (*highlighted + 1) % count;
                     }
                     if input.consume_key(Modifiers::NONE, Key::ArrowUp) {
                         *highlighted = (*highlighted + count - 1) % count;
                     }
+                    input.pointer.delta() != Vec2::ZERO
                 });
+                let reveal = focus || *highlighted != before;
                 if let Some(action) = keys(ui, false) {
                     actions.push(action);
                 }
@@ -2454,7 +2457,7 @@ impl TableView {
                                                     },
                                                 ),
                                             );
-                                            if *highlighted == index && focus {
+                                            if *highlighted == index && reveal {
                                                 row.scroll_to_me(None);
                                             }
                                             if row.clicked() {
@@ -2465,7 +2468,8 @@ impl TableView {
                                                     None => GridAction::NewValue,
                                                 });
                                             }
-                                            if row.hovered() {
+                                            // A pointer at rest leaves the choice to the arrow keys.
+                                            if row.hovered() && pointer_moved {
                                                 *highlighted = index;
                                             }
                                         }
