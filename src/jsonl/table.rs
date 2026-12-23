@@ -1444,7 +1444,7 @@ impl TableView {
                 ui.add_space(10.0);
                 let enabled = action != "Add column" || !self.locked();
                 ui.add_enabled_ui(enabled, |ui| {
-                    if ui::action_button(ui, None, action, false, None).clicked() {
+                    if ui::action_button(ui, action).clicked() {
                         if action == "Add column" {
                             self.open_column_dialog(ColumnTask::Add(Place::End));
                         } else {
@@ -2000,7 +2000,7 @@ impl TableView {
                                 .size(14.0)
                                 .color(theme::TEXT_SECONDARY),
                         );
-                        if ui::action_button(ui, None, "Clear filters", false, None).clicked() {
+                        if ui::action_button(ui, "Clear filters").clicked() {
                             actions.push(GridAction::ClearFilters);
                         }
                     });

@@ -715,7 +715,9 @@ impl App {
                 ui::Button::new("Keep open", ui::Kind::Secondary),
                 ui::Button::new("Discard changes", ui::Kind::Danger),
             ],
-            |ui| ui.label(RichText::new(reason).color(theme::TEXT_SECONDARY)),
+            |ui| {
+                ui.label(RichText::new(reason).color(theme::TEXT_SECONDARY));
+            },
         );
         if response.clicked == Some(1) {
             self.document = None;

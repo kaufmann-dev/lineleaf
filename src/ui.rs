@@ -37,12 +37,6 @@ pub enum Icon {
     WarningTriangle,
 }
 
-#[derive(Clone, Copy)]
-pub enum SegmentMark {
-    Icon(Icon),
-    Dot(Color32),
-}
-
 /// Paints a crisp vector icon inside `rect`.
 pub fn paint_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
     let s = rect.width().min(rect.height());
@@ -432,23 +426,9 @@ pub fn sized_icon_button(
     }
 }
 
-/// Text button with an optional leading vector icon and an optional trailing shortcut keycap.
-pub fn action_button(
-    ui: &mut Ui,
-    icon: Option<Icon>,
-    label: &str,
-    active: bool,
-    shortcut: Option<&str>,
-) -> Response {
-    let kind = if active {
-        Kind::Primary
-    } else {
-        Kind::Secondary
-    };
-    let mut button = Button::new(label, kind);
-    button.icon = icon;
-    button.shortcut = shortcut;
-    button.show(ui)
+/// Text button.
+pub fn action_button(ui: &mut Ui, label: &str) -> Response {
+    Button::new(label, Kind::Secondary).show(ui)
 }
 
 /// How a button looks.
@@ -470,28 +450,16 @@ fn kind_colors(kind: Kind, hovered: bool) -> (Color32, Color32, Color32) {
     }
 }
 
-/// A text button with an optional leading icon and trailing shortcut keycap.
+/// A text button.
 #[derive(Clone, Copy, Debug)]
 pub struct Button<'a> {
-    pub icon: Option<Icon>,
     pub label: &'a str,
     pub kind: Kind,
-    pub shortcut: Option<&'a str>,
 }
 
 impl<'a> Button<'a> {
     pub fn new(label: &'a str, kind: Kind) -> Self {
-        Self {
-            icon: None,
-            label,
-            kind,
-            shortcut: None,
-        }
-    }
-
-    pub fn icon(mut self, icon: Icon) -> Self {
-        self.icon = Some(icon);
-        self
+        Self { label, kind }
     }
 
     fn width(&self, ui: &Ui) -> f32 {
@@ -500,15 +468,7 @@ impl<'a> Button<'a> {
             .layout_no_wrap(self.label.into(), FontId::proportional(12.5), theme::TEXT)
             .size()
             .x;
-        let icon = if self.icon.is_some() { 18.0 } else { 0.0 };
-        let key = self.shortcut.map_or(0.0, |text| {
-            ui.painter()
-                .layout_no_wrap(text.into(), FontId::monospace(10.5), theme::MUTED)
-                .size()
-                .x
-                + 18.0
-        });
-        (label + icon + key + 18.0).ceil()
+        (label + 18.0).ceil()
     }
 
     pub fn show(self, ui: &mut Ui) -> Response {
@@ -532,18 +492,9 @@ impl<'a> Button<'a> {
             StrokeKind::Inside,
         );
         focus_ring(ui, &response, theme::RADIUS);
-        let mut x = rect.left() + 9.0;
-        if let Some(icon) = self.icon {
-            let icon_rect =
-                Rect::from_center_size(pos2(x + 7.0, rect.center().y), vec2(14.0, 14.0));
-            paint_icon(painter, icon_rect, icon, fg);
-            x += 18.0;
-        }
+        let x = rect.left() + 9.0;
         let galley = painter.layout_no_wrap(self.label.into(), FontId::proportional(12.5), fg);
         painter.galley(pos2(x, rect.center().y - galley.size().y * 0.5), galley, fg);
-        if let Some(text) = self.shortcut {
-            paint_keycap(painter, pos2(rect.right() - 7.0, rect.center().y), text);
-        }
         response
     }
 }
@@ -576,12 +527,12 @@ pub fn button_row(ui: &mut Ui, align: Align, buttons: &[Button<'_>]) -> Option<u
     clicked
 }
 
-/// Recessed segmented switcher with an icon or a colour dot per segment. It takes its own width,
+/// Recessed segmented switcher with an icon per segment. It takes its own width,
 /// so it sits right in layouts of either direction.
 pub fn layout_segments<T: PartialEq + Copy>(
     ui: &mut Ui,
     value: &mut T,
-    choices: &[(T, &str, SegmentMark, &str)],
+    choices: &[(T, &str, Icon, &str)],
 ) -> bool {
     const PAD: f32 = 2.0;
     let font = FontId::proportional(11.5);
@@ -592,16 +543,9 @@ pub fn layout_segments<T: PartialEq + Copy>(
                 .layout_no_wrap((*name).into(), font.clone(), theme::TEXT)
         })
         .collect();
-    let widths: Vec<f32> = choices
+    let widths: Vec<f32> = galleys
         .iter()
-        .zip(&galleys)
-        .map(|((_, _, mark, _), galley)| {
-            let mark = match mark {
-                SegmentMark::Dot(_) => 11.0,
-                SegmentMark::Icon(_) => 16.0,
-            };
-            (galley.size().x + mark + 14.0).ceil()
-        })
+        .map(|galley| (galley.size().x + 30.0).ceil())
         .collect();
     let total = widths.iter().sum::<f32>() + PAD * (choices.len() as f32 + 1.0);
     let (outer, _) = ui.allocate_exact_size(vec2(total, 28.0), Sense::hover());
@@ -614,7 +558,7 @@ pub fn layout_segments<T: PartialEq + Copy>(
     );
     let mut changed = false;
     let mut x = outer.left() + PAD;
-    for ((&(choice, name, mark, tooltip), galley), width) in choices.iter().zip(galleys).zip(widths)
+    for ((&(choice, name, icon, tooltip), galley), width) in choices.iter().zip(galleys).zip(widths)
     {
         let rect = Rect::from_min_size(pos2(x, outer.top() + PAD), vec2(width, 24.0));
         x += width + PAD;
@@ -642,24 +586,14 @@ pub fn layout_segments<T: PartialEq + Copy>(
             StrokeKind::Inside,
         );
         focus_ring(ui, &response, theme::RADIUS_SM);
-        let mut text_x = rect.left() + 7.0;
-        match mark {
-            SegmentMark::Dot(color) => {
-                painter.circle_filled(pos2(text_x + 3.0, rect.center().y), 3.0, color);
-                text_x += 11.0;
-            }
-            SegmentMark::Icon(icon) => {
-                paint_icon(
-                    painter,
-                    Rect::from_center_size(pos2(text_x + 6.0, rect.center().y), vec2(12.0, 12.0)),
-                    icon,
-                    fg,
-                );
-                text_x += 16.0;
-            }
-        }
+        paint_icon(
+            painter,
+            Rect::from_center_size(pos2(rect.left() + 13.0, rect.center().y), vec2(12.0, 12.0)),
+            icon,
+            fg,
+        );
         painter.galley(
-            pos2(text_x, rect.center().y - galley.size().y * 0.5),
+            pos2(rect.left() + 23.0, rect.center().y - galley.size().y * 0.5),
             galley,
             fg,
         );
@@ -730,7 +664,6 @@ pub fn format_badge(ui: &mut Ui, text: &str) -> Response {
 /// Severity of a status pill.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Severity {
-    Success,
     Warning,
     Error,
 }
@@ -738,12 +671,6 @@ pub enum Severity {
 impl Severity {
     fn colors(self) -> (Color32, Color32, Color32, Icon) {
         match self {
-            Self::Success => (
-                theme::SUCCESS,
-                theme::SUCCESS_BG,
-                theme::SUCCESS_BORDER,
-                Icon::Check,
-            ),
             Self::Warning => (
                 theme::WARNING,
                 theme::WARNING_BG,
@@ -819,7 +746,7 @@ pub fn banner(
             ui.horizontal(|ui| {
                 status_pill(ui, severity, text);
                 if let Some(label) = action {
-                    click.action = action_button(ui, None, label, false, None).clicked();
+                    click.action = action_button(ui, label).clicked();
                 }
                 if dismiss {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -965,9 +892,7 @@ fn paint_keycap(painter: &Painter, right: Pos2, text: &str) {
 }
 
 /// What happened in a modal dialog.
-pub struct ModalResponse<R> {
-    /// What the body returned.
-    pub inner: R,
+pub struct ModalResponse {
     /// The footer button that was clicked.
     pub clicked: Option<usize>,
     /// The dialog was dismissed: close button, Esc or a click on the backdrop.
@@ -976,14 +901,14 @@ pub struct ModalResponse<R> {
 
 /// Shows a modal dialog in the family's style: a dimmed backdrop, a title with a close button,
 /// a hairline, the body and `buttons` at the bottom right.
-pub fn modal<R>(
+pub fn modal(
     ctx: &egui::Context,
     id: &str,
     title: &str,
     width: f32,
     buttons: &[Button<'_>],
-    body: impl FnOnce(&mut Ui) -> R,
-) -> ModalResponse<R> {
+    body: impl FnOnce(&mut Ui),
+) -> ModalResponse {
     let mut close = false;
     let mut clicked = None;
     let modal = egui::Modal::new(egui::Id::unique(("modal", id)))
@@ -1008,14 +933,12 @@ pub fn modal<R>(
             ui.add_space(10.0);
             hairline(ui);
             ui.add_space(12.0);
-            let inner = body(ui);
+            body(ui);
             ui.add_space(theme::SPACING_LG);
             clicked = button_row(ui, Align::Max, buttons);
-            inner
         });
     ModalResponse {
         dismissed: close || modal.should_close(),
-        inner: modal.inner,
         clicked,
     }
 }

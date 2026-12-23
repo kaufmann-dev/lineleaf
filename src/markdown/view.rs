@@ -19,7 +19,7 @@ use crate::files::{self, Format, LoadError, SaveError, SaveOutcome, Saver, Stamp
 use crate::jsonl::js;
 use crate::settings::MarkdownMode;
 use crate::theme;
-use crate::ui::{self, Icon, SegmentMark, Severity};
+use crate::ui::{self, Icon, Severity};
 
 const AUTOSAVE: Duration = Duration::from_millis(800);
 const CHECK_INTERVAL: Duration = Duration::from_secs(2);
@@ -327,19 +327,19 @@ impl MarkdownView {
             (
                 MarkdownMode::Read,
                 "Read",
-                SegmentMark::Icon(Icon::BookOpen),
+                Icon::BookOpen,
                 "Read the document",
             ),
             (
                 MarkdownMode::Edit,
                 "Edit",
-                SegmentMark::Icon(Icon::Pencil),
+                Icon::Pencil,
                 "Edit the Markdown source",
             ),
             (
                 MarkdownMode::Split,
                 "Split",
-                SegmentMark::Icon(Icon::Columns),
+                Icon::Columns,
                 "Source and preview side by side",
             ),
         ];
