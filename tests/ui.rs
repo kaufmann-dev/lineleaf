@@ -7,6 +7,7 @@ use egui::{Event, Key, Modifiers, Vec2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use lineleaf::app::App;
+use lineleaf::files::Format;
 use lineleaf::settings::Store;
 
 const SIZE: Vec2 = vec2(1280.0, 820.0);
@@ -316,6 +317,17 @@ fn the_parent_of_a_path_with_dots_is_the_real_parent() {
     harness.get_by_label("Parent folder").click();
     harness.run_steps(3);
     harness.get_by_label("outer");
+}
+
+#[test]
+fn a_new_file_keeps_the_dots_in_its_name() {
+    let mut fixture = fixture("sample.md");
+    let folder = fixture.folder.path().to_path_buf();
+    let app = fixture.harness.state_mut();
+    app.create(folder.join("Release 0.2 notes"), Format::Markdown);
+    app.create(folder.join("table.md"), Format::Jsonl);
+    assert!(folder.join("Release 0.2 notes.md").exists());
+    assert!(!folder.join("table.md.jsonl").exists());
 }
 
 #[test]

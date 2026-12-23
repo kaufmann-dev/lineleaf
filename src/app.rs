@@ -299,12 +299,20 @@ impl App {
 
     /// Creates an empty document and opens it.
     pub fn create(&mut self, path: PathBuf, format: Format) {
+        let extension = match format {
+            Format::Markdown => "md",
+            Format::Jsonl => "jsonl",
+        };
         let path = match Format::of(&path) {
             Some(found) if found == format => path,
-            _ => path.with_extension(match format {
-                Format::Markdown => "md",
-                Format::Jsonl => "jsonl",
-            }),
+            Some(_) => path.with_extension(extension),
+            // `with_extension` would cut "Release 0.2" at its dot.
+            None => {
+                let mut name = path.into_os_string();
+                name.push(".");
+                name.push(extension);
+                name.into()
+            }
         };
         if path.exists() {
             self.error = Some(format!("{} already exists.", path.display()));
