@@ -219,6 +219,54 @@ fn crlf_files_keep_their_line_endings() {
 }
 
 #[test]
+fn unsaved_changes_are_not_dropped_without_asking() {
+    let mut fixture = fixture("table.jsonl");
+    let table = fixture.folder.path().join("table.jsonl");
+    let other = fixture.folder.path().join("sample.md");
+    let harness = &mut fixture.harness;
+    harness
+        .state_mut()
+        .table_mut()
+        .unwrap()
+        .select_cell(0, "name");
+    harness.run_steps(3);
+    harness.event(Event::Text("Mine".into()));
+    harness.run_steps(2);
+    std::fs::write(&table, "{\"name\":\"Elsewhere\"}\n").unwrap();
+    harness.state_mut().open(other.clone());
+    harness.run_steps(3);
+    picture(harness, "unsaved");
+    harness.get_by_label("Keep open").click();
+    harness.run_steps(3);
+    let kept = harness.state().table().unwrap();
+    assert_eq!(kept.document().cell(0, "name").unwrap().text, "Mine");
+
+    // Closing the window asks too.
+    harness
+        .input_mut()
+        .viewports
+        .entry(egui::ViewportId::ROOT)
+        .or_default()
+        .events
+        .push(egui::ViewportEvent::Close);
+    harness.step();
+    let canceled = harness.output().viewport_output[&egui::ViewportId::ROOT]
+        .commands
+        .contains(&egui::ViewportCommand::CancelClose);
+    assert!(canceled);
+    harness.run_steps(3);
+    harness.get_by_label("Keep open").click();
+    harness.run_steps(3);
+
+    harness.state_mut().open(other.clone());
+    harness.run_steps(3);
+    harness.get_by_label("Discard changes").click();
+    settle(harness);
+    assert_eq!(harness.state().markdown().unwrap().path(), other);
+    assert_eq!(read(table), "{\"name\":\"Elsewhere\"}\n");
+}
+
+#[test]
 fn undo_stays_within_the_open_document() {
     let mut fixture = fixture("sample.md");
     let path = fixture.folder.path().join("other.md");

@@ -167,35 +167,39 @@ impl MarkdownView {
         self.text_changed();
     }
 
+    /// Takes the outcome of a save.
+    fn settle(&mut self, outcome: SaveOutcome) {
+        match outcome {
+            SaveOutcome::Saved { revision, version } => {
+                self.saved_revision = self.saved_revision.max(revision);
+                self.version = version;
+                self.stamp = files::stamp(&self.path);
+                if !self.is_dirty() {
+                    self.status = "Saved".into();
+                    self.alert = None;
+                }
+            }
+            SaveOutcome::Failed { error, .. } => match error {
+                SaveError::Conflict => {
+                    self.conflict = true;
+                    self.status.clear();
+                    self.alert = Some((
+                        "This file changed on disk. Your last change was not saved.".into(),
+                        "Load current version",
+                        AlertAction::LoadCurrent,
+                    ));
+                }
+                error => {
+                    self.status = "Not saved".into();
+                    self.alert = Some((format!("Not saved. {error}"), "Retry", AlertAction::Retry));
+                }
+            },
+        }
+    }
+
     pub fn poll(&mut self, ctx: &egui::Context, focused_now: bool) {
         for outcome in self.saver.poll() {
-            match outcome {
-                SaveOutcome::Saved { revision, version } => {
-                    self.saved_revision = self.saved_revision.max(revision);
-                    self.version = version;
-                    self.stamp = files::stamp(&self.path);
-                    if !self.is_dirty() {
-                        self.status = "Saved".into();
-                        self.alert = None;
-                    }
-                }
-                SaveOutcome::Failed { error, .. } => match error {
-                    SaveError::Conflict => {
-                        self.conflict = true;
-                        self.status.clear();
-                        self.alert = Some((
-                            "This file changed on disk. Your last change was not saved.".into(),
-                            "Load current version",
-                            AlertAction::LoadCurrent,
-                        ));
-                    }
-                    error => {
-                        self.status = "Not saved".into();
-                        self.alert =
-                            Some((format!("Not saved. {error}"), "Retry", AlertAction::Retry));
-                    }
-                },
-            }
+            self.settle(outcome);
         }
         if let Some(edited) = self.edited {
             let waited = edited.elapsed();
@@ -613,8 +617,19 @@ impl MarkdownView {
         }
     }
 
-    pub fn finish(&mut self) {
+    /// Saves what is still waiting. Returns false when it could not be saved.
+    pub fn flush(&mut self) -> bool {
         self.save_now();
-        self.saver.finish();
+        while self.is_dirty() && !self.conflict {
+            let Some(outcome) = self.saver.wait() else {
+                break;
+            };
+            let newest = outcome.revision() == self.revision;
+            self.settle(outcome);
+            if newest {
+                break;
+            }
+        }
+        !self.is_dirty()
     }
 }

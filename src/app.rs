@@ -42,10 +42,18 @@ impl Document {
         }
     }
 
-    fn finish(&mut self) {
+    fn alert(&self) -> Option<&str> {
         match self {
-            Self::Markdown(view) => view.finish(),
-            Self::Table(view) => view.finish(),
+            Self::Markdown(view) => view.alert(),
+            Self::Table(view) => view.alert(),
+        }
+    }
+
+    /// Saves what is still waiting. Returns false when it could not be saved.
+    fn flush(&mut self) -> bool {
+        match self {
+            Self::Markdown(view) => view.flush(),
+            Self::Table(view) => view.flush(),
         }
     }
 }
@@ -56,6 +64,12 @@ enum Picked {
     New(PathBuf, Format),
 }
 
+/// What waits for the decision about changes that could not be saved.
+enum Leaving {
+    Open(PathBuf, Option<String>),
+    Quit,
+}
+
 pub struct App {
     store: Option<Store>,
     settings: Settings,
@@ -63,6 +77,7 @@ pub struct App {
     listing_error: Option<String>,
     listed: Option<Instant>,
     document: Option<Document>,
+    leaving: Option<Leaving>,
     error: Option<String>,
     focused: bool,
     title: String,
@@ -86,6 +101,7 @@ impl App {
             listing_error: None,
             listed: None,
             document: None,
+            leaving: None,
             error: None,
             focused: true,
             title: String::new(),
@@ -195,8 +211,11 @@ impl App {
                 return;
             }
         };
-        if let Some(mut previous) = self.document.take() {
-            previous.finish();
+        if let Some(previous) = &mut self.document
+            && !previous.flush()
+        {
+            self.leaving = Some(Leaving::Open(path, fragment));
+            return;
         }
         self.error = None;
         self.document = Some(match format {
@@ -220,12 +239,6 @@ impl App {
                 Document::Table(Box::new(view))
             }
         });
-    }
-
-    fn close(&mut self) {
-        if let Some(mut document) = self.document.take() {
-            document.finish();
-        }
     }
 
     fn pick(&self, ctx: &egui::Context, folder: bool) {
@@ -295,8 +308,10 @@ impl App {
             self.error = Some(format!("The file could not be created: {error}"));
             return;
         }
-        self.open(path);
-        if let Some(view) = self.markdown_mut() {
+        self.open(path.clone());
+        if let Some(view) = self.markdown_mut()
+            && view.path() == path
+        {
             view.mode = MarkdownMode::Edit;
         }
     }
@@ -372,6 +387,13 @@ impl App {
         }
         if ctx.input_mut(|input| input.consume_shortcut(&OPEN)) {
             self.pick(ctx, false);
+        }
+        if ctx.input(|input| input.viewport().close_requested())
+            && let Some(document) = &mut self.document
+            && !document.flush()
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.leaving = Some(Leaving::Quit);
         }
         let focused = ctx.input(|input| input.focused);
         let focused_now = focused && !self.focused;
@@ -666,6 +688,35 @@ impl App {
         }
     }
 
+    /// Asks before a document is left whose changes could not be saved.
+    fn leave_dialog(&mut self, ctx: &egui::Context) {
+        let (Some(_), Some(document)) = (&self.leaving, &self.document) else {
+            return;
+        };
+        let reason = document.alert().unwrap_or_default();
+        let response = ui::modal(
+            ctx,
+            "leave",
+            "Changes not saved",
+            400.0,
+            &[
+                ui::Button::new("Keep open", ui::Kind::Secondary),
+                ui::Button::new("Discard changes", ui::Kind::Danger),
+            ],
+            |ui| ui.label(RichText::new(reason).color(theme::TEXT_SECONDARY)),
+        );
+        if response.clicked == Some(1) {
+            self.document = None;
+            match self.leaving.take() {
+                Some(Leaving::Open(path, fragment)) => self.open_file(path, fragment),
+                Some(Leaving::Quit) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                None => {}
+            }
+        } else if response.clicked.is_some() || response.dismissed {
+            self.leaving = None;
+        }
+    }
+
     fn status(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
@@ -888,6 +939,7 @@ impl eframe::App for App {
         if let Some(Document::Table(view)) = &mut self.document {
             view.dialogs(&ctx);
         }
+        self.leave_dialog(&ctx);
         if let Some(target) = follow {
             self.follow(&ctx, target);
         }
@@ -925,6 +977,8 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self) {
-        self.close();
+        if let Some(document) = &mut self.document {
+            document.flush();
+        }
     }
 }

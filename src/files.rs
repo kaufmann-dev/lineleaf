@@ -6,7 +6,7 @@ use std::fs;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::thread::JoinHandle;
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use crossbeam_channel::{Receiver, Sender};
 use sha2::{Digest, Sha256};
@@ -210,6 +210,14 @@ pub enum SaveOutcome {
     Failed { revision: u64, error: SaveError },
 }
 
+impl SaveOutcome {
+    pub fn revision(&self) -> u64 {
+        match self {
+            Self::Saved { revision, .. } | Self::Failed { revision, .. } => *revision,
+        }
+    }
+}
+
 enum Job {
     Save { revision: u64, bytes: Vec<u8> },
     Reset(Version),
@@ -287,9 +295,9 @@ impl Saver {
         self.outcomes.try_iter().collect()
     }
 
-    /// Waits up to `timeout` for the next outcome.
-    pub fn wait(&self, timeout: Duration) -> Option<SaveOutcome> {
-        self.outcomes.recv_timeout(timeout).ok()
+    /// Waits for the next outcome of a save that was asked for.
+    pub fn wait(&self) -> Option<SaveOutcome> {
+        self.outcomes.recv().ok()
     }
 
     /// Writes what is still waiting and stops the thread.
