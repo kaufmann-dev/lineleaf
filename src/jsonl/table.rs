@@ -1613,7 +1613,8 @@ impl TableView {
                 let origin = content.min;
                 let visible = Rect::from_min_size(origin + viewport.min.to_vec2(), viewport.size());
                 let background = ui.interact(visible, grid_id, Sense::click());
-                if background.clicked() {
+                // Not `clicked`: Enter counts as a click there and would close the open value list.
+                if background.clicked_by(egui::PointerButton::Primary) {
                     actions.push(GridAction::Focus);
                 }
                 if self.focus_grid {

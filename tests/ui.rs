@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use egui::{Event, Key, Modifiers, Vec2, vec2};
-use egui_kittest::{Harness, kittest::Queryable};
+use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT, Queryable};
 use lineleaf::app::App;
 use lineleaf::settings::Store;
 
@@ -279,7 +280,7 @@ fn a_document_opens_at_its_top_or_at_the_linked_heading() {
     let harness = &mut fixture.harness;
     let current = |harness: &Harness<'_, App>| {
         let rows = harness.get_all_by_role(egui::accesskit::Role::Link);
-        rows.filter(|row| row.accesskit_node().is_selected() == Some(true))
+        rows.filter(|row| row.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True))
             .filter_map(|row| row.accesskit_node().label())
             .collect::<Vec<_>>()
     };
