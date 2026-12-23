@@ -219,6 +219,27 @@ fn crlf_files_keep_their_line_endings() {
 }
 
 #[test]
+fn undo_stays_within_the_open_document() {
+    let mut fixture = fixture("sample.md");
+    let path = fixture.folder.path().join("other.md");
+    std::fs::write(&path, "Other\n").unwrap();
+    let harness = &mut fixture.harness;
+    harness.get_by_label("Edit").click();
+    harness.run_steps(3);
+    harness.event(Event::Text("Typed".into()));
+    harness.run_steps(2);
+    harness.state_mut().open(path);
+    settle(harness);
+    harness.get_by_label("Read").click();
+    harness.run_steps(2);
+    harness.get_by_label("Edit").click();
+    harness.run_steps(3);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    harness.run_steps(3);
+    assert_eq!(harness.state().markdown().unwrap().text(), "Other\n");
+}
+
+#[test]
 fn the_start_screen_offers_every_way_in() {
     let settings = tempfile::tempdir().unwrap();
     let store = Store::at(settings.path());

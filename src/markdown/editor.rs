@@ -192,6 +192,11 @@ impl SourceEditor {
     ) -> Output {
         let id = Self::id();
         let mut output = Output::default();
+        if self.last_top.is_none() {
+            // egui keeps the cursor and the undo steps by id, so they are still those of the
+            // document that was open before.
+            egui::text_edit::TextEditState::default().store(ui.ctx(), id);
+        }
         if let Some(range) = &self.reveal {
             let mut state = egui::text_edit::TextEditState::load(ui.ctx(), id).unwrap_or_default();
             state.cursor.set_char_range(Some(CCursorRange::two(
