@@ -150,11 +150,6 @@ pub fn encode(text: &str, bom: bool) -> Vec<u8> {
     bytes
 }
 
-/// The version of the file on disk now.
-pub fn current_version(path: &Path) -> Option<Version> {
-    fs::read(path).ok().map(|bytes| Version::of(&bytes))
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum SaveError {
     #[error("This file changed on disk.")]

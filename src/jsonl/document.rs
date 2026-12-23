@@ -13,7 +13,7 @@ use serde_json::value::RawValue;
 
 use super::collate;
 use super::columns::Kind;
-use super::dates::{self, date_prefix, is_date, shown_text};
+use super::dates::{date_prefix, is_date, shown_text};
 use super::js;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -692,14 +692,5 @@ pub fn skipped_summary(skipped: &[usize]) -> String {
         format!("Line {numbers} is not a JSON object. It stays in the file but is not shown.")
     } else {
         format!("Lines {numbers} are not JSON objects. They stay in the file but are not shown.")
-    }
-}
-
-/// The text of a date as shown, used by callers that only have the stored text.
-pub fn shown_date(text: &str) -> String {
-    if is_date(text) {
-        dates::date_text(text)
-    } else {
-        text.to_owned()
     }
 }

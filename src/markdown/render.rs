@@ -29,8 +29,6 @@ pub enum State {
         texture: TextureHandle,
         /// The size in points.
         size: Vec2,
-        /// Distance from the top to the baseline, in points, for inline math.
-        baseline: f32,
     },
     Failed(String),
 }
@@ -38,7 +36,6 @@ pub enum State {
 struct Picture {
     image: ColorImage,
     size: Vec2,
-    baseline: f32,
 }
 
 type Key = (Visual, u32);
@@ -101,7 +98,6 @@ impl Visuals {
                         TextureOptions::LINEAR,
                     ),
                     size: picture.size,
-                    baseline: picture.baseline,
                 },
                 Err(error) => State::Failed(error),
             };
@@ -162,7 +158,7 @@ fn render(
             static SHADOW: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
                 regex::Regex::new(r#" filter="url\(#[^)"]*\)""#).expect("a valid pattern")
             });
-            rasterize(&SHADOW.replace_all(svg.svg(), ""), scale, 0.0)
+            rasterize(&SHADOW.replace_all(svg.svg(), ""), scale)
         }
         Visual::Image(path) => render_image(path, scale),
     }
@@ -198,8 +194,7 @@ fn render_math(tex: &str, display: bool, scale: f32) -> Result<Picture, String> 
             ..Default::default()
         },
     );
-    let baseline = (list.height * f64::from(MATH_EM) + padding) as f32;
-    rasterize(&svg, scale, baseline)
+    rasterize(&svg, scale)
 }
 
 fn diagram_renderer() -> Result<merman::Renderer, String> {
@@ -285,7 +280,7 @@ static FONTS: LazyLock<usvg::FontdbResolver> = LazyLock::new(|| {
 });
 
 /// Renders an SVG at its own size in points, with `scale` pixels per point.
-fn rasterize(svg: &str, scale: f32, baseline: f32) -> Result<Picture, String> {
+fn rasterize(svg: &str, scale: f32) -> Result<Picture, String> {
     let resolvers = usvg::Resolvers {
         font: &*FONTS,
         ..Default::default()
@@ -308,7 +303,6 @@ fn rasterize(svg: &str, scale: f32, baseline: f32) -> Result<Picture, String> {
             pixmap.data(),
         ),
         size,
-        baseline,
     })
 }
 
@@ -320,7 +314,7 @@ fn render_image(path: &PathBuf, scale: f32) -> Result<Picture, String> {
         .is_some_and(|extension| extension.eq_ignore_ascii_case("svg"));
     if is_svg {
         let text = String::from_utf8(bytes).map_err(|_| "The picture is not valid SVG.")?;
-        return rasterize(&text, scale, 0.0);
+        return rasterize(&text, scale);
     }
     let image = image::load_from_memory(&bytes).map_err(|error| error.to_string())?;
     let size = vec2(image.width() as f32, image.height() as f32);
@@ -336,7 +330,6 @@ fn render_image(path: &PathBuf, scale: f32) -> Result<Picture, String> {
             rgba.as_raw(),
         ),
         size,
-        baseline: 0.0,
     })
 }
 
@@ -348,7 +341,7 @@ mod tests {
     fn svg_images_show_their_text() {
         let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="80" height="20">
             <text y="15" font-family="Arial">Label</text></svg>"#;
-        let picture = rasterize(svg, 1.0, 0.0).unwrap();
+        let picture = rasterize(svg, 1.0).unwrap();
         assert!(picture.image.pixels().iter().any(|pixel| pixel.a() > 0));
     }
 
@@ -364,7 +357,7 @@ mod tests {
             &mut diagrams,
         )
         .unwrap();
-        assert!(math.size.y > MATH_EM && math.baseline > 0.0);
+        assert!(math.size.y > MATH_EM);
         assert!(
             render(
                 &Visual::Math {

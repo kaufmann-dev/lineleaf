@@ -27,12 +27,6 @@ pub fn is_image(path: &Path) -> bool {
         .is_some_and(|extension| IMAGE_EXTENSIONS.contains(&extension.to_lowercase().as_str()))
 }
 
-pub fn is_markdown(path: &Path) -> bool {
-    path.extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| matches!(extension.to_lowercase().as_str(), "md" | "markdown"))
-}
-
 /// `decodeURIComponent`, or None for malformed escapes.
 pub fn decode(text: &str) -> Option<String> {
     let bytes = text.as_bytes();

@@ -2,8 +2,8 @@
 
 use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{
-    Align, Color32, CursorIcon, FontFamily, FontId, Frame, Image, Label, Layout, Margin, Rect,
-    RichText, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2,
+    Align, Color32, CursorIcon, FontId, Frame, Image, Label, Layout, Margin, Rect, RichText, Sense,
+    Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 
 use super::editor::search_text;
@@ -375,10 +375,6 @@ fn show_block(
             if !first {
                 ui.add_space(size * 1.2);
             }
-            let style = Style {
-                strong: true,
-                ..Style::default()
-            };
             let inlines: Vec<Inline> = inlines
                 .iter()
                 .map(|inline| match inline {
@@ -392,7 +388,6 @@ fn show_block(
                     other => other.clone(),
                 })
                 .collect();
-            let _ = style;
             show_inlines(ui, &inlines, context, size);
             ui.add_space(size * 0.5);
         }
@@ -1004,9 +999,4 @@ fn show_frontmatter(ui: &mut Ui, frontmatter: &Frontmatter) {
             );
         }
     }
-}
-
-#[allow(dead_code)]
-fn proportional(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Proportional)
 }

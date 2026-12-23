@@ -152,10 +152,6 @@ impl App {
         }
     }
 
-    pub fn error(&self) -> Option<&str> {
-        self.error.as_deref()
-    }
-
     /// Whether pictures for the reader are still being rendered.
     pub fn is_busy(&self) -> bool {
         self.markdown().is_some_and(MarkdownView::is_busy)

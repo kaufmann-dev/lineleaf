@@ -139,7 +139,6 @@ enum Frame {
         alignments: Vec<Align>,
         head: Vec<Vec<Inline>>,
         rows: Vec<Vec<Vec<Inline>>>,
-        in_head: bool,
     },
     Row(Vec<Vec<Inline>>),
 }
@@ -279,13 +278,7 @@ impl Builder<'_> {
                         .collect(),
                     head: Vec::new(),
                     rows: Vec::new(),
-                    in_head: false,
                 })
-            }
-            Tag::TableHead => {
-                if let Some(Frame::Table { in_head, .. }) = self.frames.last_mut() {
-                    *in_head = true;
-                }
             }
             Tag::TableRow => self.frames.push(Frame::Row(Vec::new())),
             Tag::TableCell => self.leaf = Some(Leaf::Cell),
@@ -373,11 +366,6 @@ impl Builder<'_> {
                     Some(Frame::Row(cells)) => cells.push(cell),
                     Some(Frame::Table { head, .. }) => head.push(cell),
                     _ => {}
-                }
-            }
-            TagEnd::TableHead => {
-                if let Some(Frame::Table { in_head, .. }) = self.frames.last_mut() {
-                    *in_head = false;
                 }
             }
             TagEnd::TableRow => {

@@ -7,7 +7,7 @@ use indexmap::IndexMap;
 
 use super::collate;
 use super::dates::is_date;
-use super::document::{Cell, CellType, is_blank};
+use super::document::{Cell, CellType};
 use super::js;
 
 const CHOICE_MAX_VALUES: usize = 12;
@@ -284,9 +284,4 @@ pub fn column_widths(columns: &[WidthRequest], available: f32) -> Vec<f32> {
 
 pub fn fitted_width(natural: f32) -> f32 {
     natural.clamp(MIN_WIDTH, MAX_WIDTH)
-}
-
-/// Whether a column holds no value yet.
-pub fn is_empty_column(cells: &[Option<&Cell>]) -> bool {
-    cells.iter().all(|cell| is_blank(*cell))
 }
