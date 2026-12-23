@@ -237,6 +237,7 @@ impl Builder<'_> {
                     HeadingLevel::H5 => 5,
                     HeadingLevel::H6 => 6,
                 };
+                self.close_plain(range);
                 self.leaf = Some(Leaf::Heading(level));
             }
             Tag::BlockQuote(_) => {
@@ -264,20 +265,23 @@ impl Builder<'_> {
                 });
             }
             Tag::Item => self.frames.push(Frame::Item(Vec::new())),
-            Tag::Table(alignments) => self.frames.push(Frame::Table {
-                alignments: alignments
-                    .into_iter()
-                    .map(|alignment| match alignment {
-                        Alignment::None => Align::None,
-                        Alignment::Left => Align::Left,
-                        Alignment::Center => Align::Center,
-                        Alignment::Right => Align::Right,
-                    })
-                    .collect(),
-                head: Vec::new(),
-                rows: Vec::new(),
-                in_head: false,
-            }),
+            Tag::Table(alignments) => {
+                self.close_plain(range);
+                self.frames.push(Frame::Table {
+                    alignments: alignments
+                        .into_iter()
+                        .map(|alignment| match alignment {
+                            Alignment::None => Align::None,
+                            Alignment::Left => Align::Left,
+                            Alignment::Center => Align::Center,
+                            Alignment::Right => Align::Right,
+                        })
+                        .collect(),
+                    head: Vec::new(),
+                    rows: Vec::new(),
+                    in_head: false,
+                })
+            }
             Tag::TableHead => {
                 if let Some(Frame::Table { in_head, .. }) = self.frames.last_mut() {
                     *in_head = true;
@@ -481,7 +485,10 @@ pub fn parse(text: &str, path: &Path) -> Document {
             Event::InlineHtml(html) => builder.text(&html),
             Event::SoftBreak => builder.inline(Inline::SoftBreak),
             Event::HardBreak => builder.inline(Inline::HardBreak),
-            Event::Rule => builder.push_block(Block::Rule, &range),
+            Event::Rule => {
+                builder.close_plain(&range);
+                builder.push_block(Block::Rule, &range);
+            }
             _ => {}
         }
     }
@@ -496,6 +503,31 @@ mod tests {
         Inline::Text {
             text: text.into(),
             style: Style::default(),
+        }
+    }
+
+    #[test]
+    fn blocks_in_a_tight_list_item_stay_apart_from_its_text() {
+        for (block, is_block) in [
+            (
+                "***",
+                (|block| matches!(block, Block::Rule)) as fn(&Block) -> bool,
+            ),
+            (
+                "# H",
+                |block| matches!(block, Block::Heading { id, inlines, .. } if id == "h" && *inlines == [text("H")]),
+            ),
+            (
+                "| x |\n  | - |\n  | y |",
+                |block| matches!(block, Block::Table { head, .. } if *head == [vec![text("x")]]),
+            ),
+        ] {
+            let doc = parse(&format!("- a\n  {block}\n"), Path::new("/d/a.md"));
+            let Block::List { items, .. } = &doc.sections[0].block else {
+                panic!("no list");
+            };
+            assert_eq!(items[0][0], Block::Plain(vec![text("a")]), "{block}");
+            assert!(is_block(&items[0][1]), "{block}");
         }
     }
 
