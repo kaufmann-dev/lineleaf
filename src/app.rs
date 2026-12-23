@@ -1,6 +1,6 @@
 //! The window: toolbar, files on the left, the open document, its inspector and the status bar.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender};
@@ -169,7 +169,13 @@ impl App {
 
     /// Opens a file or a folder.
     pub fn open(&mut self, path: PathBuf) {
-        let path = std::path::absolute(&path).unwrap_or(path);
+        let mut path = std::path::absolute(&path).unwrap_or(path);
+        // The parent of `notes/..` would be `notes`.
+        if path.components().any(|part| part == Component::ParentDir)
+            && let Ok(resolved) = path.canonicalize()
+        {
+            path = resolved;
+        }
         if path.is_dir() {
             self.set_folder(path);
             return;

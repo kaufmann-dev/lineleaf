@@ -305,6 +305,20 @@ fn a_document_opens_at_its_top_or_at_the_linked_heading() {
 }
 
 #[test]
+fn the_parent_of_a_path_with_dots_is_the_real_parent() {
+    let mut fixture = fixture("sample.md");
+    let inner = fixture.folder.path().join("outer/inner");
+    std::fs::create_dir_all(&inner).unwrap();
+    let harness = &mut fixture.harness;
+    harness.state_mut().open(inner.join(".."));
+    harness.run_steps(3);
+    harness.get_by_label("inner");
+    harness.get_by_label("Parent folder").click();
+    harness.run_steps(3);
+    harness.get_by_label("outer");
+}
+
+#[test]
 fn undo_stays_within_the_open_document() {
     let mut fixture = fixture("sample.md");
     let path = fixture.folder.path().join("other.md");
