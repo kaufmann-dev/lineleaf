@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::LazyLock;
 use std::thread::JoinHandle;
 
 use crossbeam_channel::{Receiver, Sender};
@@ -262,9 +263,34 @@ fn diagram_renderer() -> Result<merman::Renderer, String> {
         .with_presentation_engine(MermaidEngine::new().with_site_config(site)))
 }
 
+/// The app's own fonts, for the text in SVG images.
+static FONTS: LazyLock<usvg::FontdbResolver> = LazyLock::new(|| {
+    usvg::FontdbResolver::new(|| {
+        let mut fonts = usvg::fontdb::Database::new();
+        for font in [
+            &include_bytes!("../../assets/fonts/Inter.ttf")[..],
+            &include_bytes!("../../assets/fonts/Inter-SemiBold.ttf")[..],
+            &include_bytes!("../../assets/fonts/JetBrainsMono.ttf")[..],
+        ] {
+            fonts.load_font_data(font.to_vec());
+        }
+        // The serif family also stands in for every font that is not there.
+        fonts.set_serif_family("Inter");
+        fonts.set_sans_serif_family("Inter");
+        fonts.set_cursive_family("Inter");
+        fonts.set_fantasy_family("Inter");
+        fonts.set_monospace_family("JetBrains Mono");
+        fonts
+    })
+});
+
 /// Renders an SVG at its own size in points, with `scale` pixels per point.
 fn rasterize(svg: &str, scale: f32, baseline: f32) -> Result<Picture, String> {
-    let tree = usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default())
+    let resolvers = usvg::Resolvers {
+        font: &*FONTS,
+        ..Default::default()
+    };
+    let tree = usvg::Tree::from_str(svg, &usvg::Options::default(), &resolvers)
         .map_err(|error| error.to_string())?;
     let size = vec2(tree.size().width(), tree.size().height());
     let scale = scale.min(MAX_PIXELS / size.x.max(size.y).max(1.0));
@@ -317,6 +343,14 @@ fn render_image(path: &PathBuf, scale: f32) -> Result<Picture, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn svg_images_show_their_text() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="80" height="20">
+            <text y="15" font-family="Arial">Label</text></svg>"#;
+        let picture = rasterize(svg, 1.0, 0.0).unwrap();
+        assert!(picture.image.pixels().iter().any(|pixel| pixel.a() > 0));
+    }
 
     #[test]
     fn math_and_diagrams_render() {
