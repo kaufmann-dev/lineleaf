@@ -107,6 +107,7 @@ to save what they show. `tests/fixtures/compat.json` holds what the web terminal
 tables, headings and frontmatter; regenerate it with `node tools/compat-fixtures.mjs <web-terminal checkout>`.
 
 To release, set the version in `Cargo.toml`, commit, and push a matching tag such as `v0.1.0`. The workflow then builds
-and publishes all installers.
+and publishes all installers. If GitHub has no free Mac runner, the release goes out without the `.dmg`; rerun the
+failed jobs of that run later to add it.
 
 [appimage]: https://github.com/kaufmann-dev/lineleaf/releases/latest/download/lineleaf-linux-x86_64.AppImage
