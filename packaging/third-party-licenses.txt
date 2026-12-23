@@ -5797,7 +5797,7 @@ SOFTWARE.
 MIT License
 
 Used by:
-- lineleaf 0.2.3 (https://github.com/kaufmann-dev/lineleaf)
+- lineleaf 0.2.4 (https://github.com/kaufmann-dev/lineleaf)
 - accesskit 0.25.2 (https://github.com/AccessKit/accesskit)
 - accesskit_atspi_common 0.21.2 (https://github.com/AccessKit/accesskit)
 - accesskit_consumer 0.39.3 (https://github.com/AccessKit/accesskit)
