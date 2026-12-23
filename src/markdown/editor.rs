@@ -306,6 +306,6 @@ mod tests {
         assert_eq!(at("Some"), Class::Text);
         assert_eq!(find_matches("Aa bA", "a"), [0..1, 1..2, 4..5]);
         // The lowercase of İ is longer.
-        assert_eq!(find_matches("İzmir ÄA", "äa"), [7..10]);
+        assert_eq!(find_matches("İzmir ÄAäa", "äa"), [7..10, 10..13]);
     }
 }
