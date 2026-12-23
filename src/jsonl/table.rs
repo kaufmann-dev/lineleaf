@@ -1602,7 +1602,7 @@ impl TableView {
 
         let mut actions: Vec<GridAction> = Vec::new();
         let mut new_heights: Vec<(u64, f32)> = Vec::new();
-        let output = egui::ScrollArea::both()
+        egui::ScrollArea::both()
             .id_salt(("table", self.path.as_path()))
             .auto_shrink(false)
             .show_viewport(ui, |ui, viewport| {
@@ -2005,11 +2005,8 @@ impl TableView {
                     });
                 }
             });
-        let _ = output;
-        for (id, height) in new_heights {
-            self.heights.insert(id, height);
-        }
-        if !self.heights.is_empty() && self.wrap {
+        if !new_heights.is_empty() {
+            self.heights.extend(new_heights);
             ui.ctx().request_repaint();
         }
         for action in actions {

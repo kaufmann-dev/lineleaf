@@ -362,6 +362,16 @@ fn table_menus_and_filters_keep_to_their_size() {
 }
 
 #[test]
+fn wrapped_rows_are_not_painted_again_and_again() {
+    let mut fixture = fixture("table.jsonl");
+    let harness = &mut fixture.harness;
+    harness.get_by_label("Wrap text").click();
+    harness.run_steps(20);
+    let output = &harness.output().viewport_output[&egui::ViewportId::ROOT];
+    assert!(output.repaint_delay > Duration::from_millis(100));
+}
+
+#[test]
 fn escape_cancels_and_tab_keeps_a_cell_edit() {
     let mut fixture = fixture("table.jsonl");
     let harness = &mut fixture.harness;
