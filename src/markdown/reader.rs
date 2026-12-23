@@ -260,6 +260,11 @@ impl Reader {
         self.pending_section = Some(section);
     }
 
+    /// Whether a jump to a section still waits for the layout.
+    pub fn is_jumping(&self) -> bool {
+        self.pending_section.is_some()
+    }
+
     pub fn scroll_to_heading(&mut self, doc: &Document, id: &str) -> bool {
         match doc.heading(id) {
             Some(section) => {

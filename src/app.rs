@@ -653,7 +653,7 @@ impl App {
             .map(|document| document.path().to_path_buf());
         let mut open = None;
         egui::ScrollArea::vertical()
-            .id_salt("files")
+            .id_salt(("files", &folder))
             .auto_shrink(false)
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
@@ -911,8 +911,9 @@ impl eframe::App for App {
                     };
                     ui::panel_bar(ui, |ui| ui::panel_title(ui, title));
                     ui.spacing_mut().item_spacing.y = 0.0;
+                    let path = self.document.as_ref().map(Document::path);
                     egui::ScrollArea::vertical()
-                        .id_salt("inspector")
+                        .id_salt(("inspector", path))
                         .auto_shrink(false)
                         .show(ui, |ui| match &mut self.document {
                             Some(Document::Markdown(view)) => view.inspector(ui),
@@ -931,7 +932,11 @@ impl eframe::App for App {
                     self.error = None;
                 }
                 match &mut self.document {
-                    Some(Document::Markdown(view)) => follow = view.show(ui),
+                    Some(Document::Markdown(view)) => {
+                        // Every document has its own scroll position.
+                        let id = view.path().to_path_buf();
+                        follow = ui.push_id(id, |ui| view.show(ui)).inner;
+                    }
                     Some(Document::Table(view)) => view.show(ui),
                     None => self.empty(ui),
                 }

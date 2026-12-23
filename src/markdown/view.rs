@@ -482,6 +482,7 @@ impl MarkdownView {
                         egui::Stroke::new(1.0, theme::BORDER),
                     );
                     if let Some(top) = top
+                        && !self.reader.is_jumping()
                         && let Some(section) = self
                             .doc
                             .sections

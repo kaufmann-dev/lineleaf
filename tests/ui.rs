@@ -267,6 +267,43 @@ fn unsaved_changes_are_not_dropped_without_asking() {
 }
 
 #[test]
+fn a_document_opens_at_its_top_or_at_the_linked_heading() {
+    let mut fixture = fixture("sample.md");
+    let long: String = (0..80)
+        .map(|n| format!("## Part {n}\n\nText.\n\n"))
+        .collect();
+    let folder = fixture.folder.path().to_path_buf();
+    std::fs::write(folder.join("long.md"), &long).unwrap();
+    std::fs::write(folder.join("next.md"), &long).unwrap();
+    std::fs::write(folder.join("link.md"), "[go](long.md#part-60)\n").unwrap();
+    let harness = &mut fixture.harness;
+    let current = |harness: &Harness<'_, App>| {
+        let rows = harness.get_all_by_role(egui::accesskit::Role::Link);
+        rows.filter(|row| row.accesskit_node().is_selected() == Some(true))
+            .filter_map(|row| row.accesskit_node().label())
+            .collect::<Vec<_>>()
+    };
+    harness.state_mut().open(folder.join("long.md"));
+    settle(harness);
+    let view = harness.state_mut().markdown_mut().unwrap();
+    view.scroll_to_heading("part-40");
+    settle(harness);
+    assert_eq!(current(harness), ["Part 40"]);
+    harness.state_mut().open(folder.join("next.md"));
+    settle(harness);
+    assert_eq!(current(harness), ["Part 0"]);
+
+    // The source beside the preview does not pull it away from the linked heading.
+    harness.state_mut().open(folder.join("link.md"));
+    settle(harness);
+    harness.get_by_label("Split").click();
+    settle(harness);
+    harness.get_by_label("go").click();
+    settle(harness);
+    assert_eq!(current(harness), ["Part 60"]);
+}
+
+#[test]
 fn undo_stays_within_the_open_document() {
     let mut fixture = fixture("sample.md");
     let path = fixture.folder.path().join("other.md");
