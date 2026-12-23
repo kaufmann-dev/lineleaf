@@ -39,11 +39,53 @@ struct Search {
     current: usize,
 }
 
+/// `text`, which has LF line endings, with the endings its lines have in `raw`. A new line ends
+/// like the one before it.
+fn with_line_endings(text: &str, raw: &str) -> String {
+    let new: Vec<&str> = text.split('\n').collect();
+    let mut old: Vec<(&str, Option<&str>)> = raw
+        .split('\n')
+        .map(|line| match line.strip_suffix('\r') {
+            Some(line) => (line, Some("\r\n")),
+            None => (line, Some("\n")),
+        })
+        .collect();
+    // What follows the last line break is not ended.
+    if let Some(last) = old.last_mut() {
+        *last = (raw.rsplit('\n').next().unwrap_or_default(), None);
+    }
+    let same = |(new, old): &(&&str, &(&str, Option<&str>))| **new == old.0;
+    let start = new.iter().zip(&old).take_while(same).count();
+    let end = new[start..]
+        .iter()
+        .rev()
+        .zip(old[start..].iter().rev())
+        .take_while(same)
+        .count();
+    let mut out = String::with_capacity(raw.len().max(text.len()));
+    let mut ending = old[0].1.unwrap_or("\n");
+    for (index, line) in new.iter().enumerate() {
+        out.push_str(line);
+        if index + 1 == new.len() {
+            break;
+        }
+        let known = if index >= new.len() - end {
+            old.get(index + old.len() - new.len())
+        } else {
+            old[..old.len() - end].get(index)
+        };
+        ending = known.and_then(|line| line.1).unwrap_or(ending);
+        out.push_str(ending);
+    }
+    out
+}
+
 pub struct MarkdownView {
     pub path: PathBuf,
     /// The text with LF line endings.
     text: String,
-    crlf: bool,
+    /// The text as last read or written, with its own line endings.
+    raw: String,
     bom: bool,
     version: Version,
     stamp: Option<Stamp>,
@@ -71,19 +113,14 @@ impl MarkdownView {
         mode: MarkdownMode,
         repaint: Option<egui::Context>,
     ) -> Self {
-        let crlf = loaded.text.contains("\r\n");
-        let text = if crlf {
-            loaded.text.replace("\r\n", "\n")
-        } else {
-            loaded.text
-        };
+        let text = loaded.text.replace("\r\n", "\n");
         let doc = parse::parse(&text, &path);
         Self {
             saver: Saver::new(path.clone(), loaded.version, repaint.clone()),
             visuals: Visuals::new(repaint),
             path,
             text,
-            crlf,
+            raw: loaded.text,
             bom: loaded.bom,
             version: loaded.version,
             stamp: loaded.stamp,
@@ -135,13 +172,9 @@ impl MarkdownView {
         self.visuals.is_busy()
     }
 
-    fn bytes(&self) -> Vec<u8> {
-        let text = if self.crlf {
-            self.text.replace('\n', "\r\n")
-        } else {
-            self.text.clone()
-        };
-        files::encode(&text, self.bom)
+    fn bytes(&mut self) -> Vec<u8> {
+        self.raw = with_line_endings(&self.text, &self.raw);
+        files::encode(&self.raw, self.bom)
     }
 
     /// Writes the text now.
@@ -151,7 +184,8 @@ impl MarkdownView {
         }
         self.edited = None;
         self.status = "Saving…".into();
-        self.saver.save(self.revision, self.bytes());
+        let bytes = self.bytes();
+        self.saver.save(self.revision, bytes);
     }
 
     fn text_changed(&mut self) {
@@ -239,12 +273,8 @@ impl MarkdownView {
             self.alert = None;
             return;
         }
-        self.crlf = loaded.text.contains("\r\n");
-        self.text = if self.crlf {
-            loaded.text.replace("\r\n", "\n")
-        } else {
-            loaded.text
-        };
+        self.text = loaded.text.replace("\r\n", "\n");
+        self.raw = loaded.text;
         self.bom = loaded.bom;
         self.version = loaded.version;
         self.saver.reset(loaded.version);
@@ -631,5 +661,33 @@ impl MarkdownView {
             }
         }
         !self.is_dirty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unchanged_lines_keep_their_line_endings() {
+        let mixed = "one\ntwo\r\nthree\nfour\r\n";
+        for (text, expected) in [
+            ("one\ntwo\nthree\nfour\n", mixed),
+            ("one\n2\nthree\nfour\n", "one\n2\r\nthree\nfour\r\n"),
+            (
+                "one\ntwo\nnew\nthree\nfour\n",
+                "one\ntwo\r\nnew\r\nthree\nfour\r\n",
+            ),
+            ("three\nfour\n", "three\nfour\r\n"),
+            (
+                "one\ntwo\nthree\nfour\nfive\n",
+                "one\ntwo\r\nthree\nfour\r\nfive\r\n",
+            ),
+            ("", ""),
+        ] {
+            assert_eq!(with_line_endings(text, mixed), expected);
+        }
+        assert_eq!(with_line_endings("a\nb\n", "a"), "a\nb\n");
+        assert_eq!(with_line_endings("a\nb\nc", "a\r\nb"), "a\r\nb\r\nc");
     }
 }
