@@ -10,7 +10,7 @@ use egui::{
     StrokeKind, Ui, pos2, vec2,
 };
 
-use super::editor::{SourceEditor, find_matches};
+use super::editor::{SourceEditor, find_matches, search_text};
 use super::links::Target;
 use super::parse::{self, Document};
 use super::reader::{Action, Find, Reader, section_matches};
@@ -364,7 +364,7 @@ impl MarkdownView {
     /// The search in lowercase, its matches in the source, its matches per section of the
     /// reader, and how many matches the current view shows.
     fn matches(&self) -> (String, Vec<Range<usize>>, Vec<usize>, usize) {
-        let query = js::trim(&self.search.query).to_lowercase();
+        let query = search_text(js::trim(&self.search.query));
         let source = if self.mode == MarkdownMode::Edit {
             find_matches(&self.text, &query)
         } else {

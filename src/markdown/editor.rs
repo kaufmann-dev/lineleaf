@@ -104,20 +104,28 @@ fn classify(text: &str) -> Vec<Class> {
     classes
 }
 
-/// The byte ranges of case-insensitive matches of `query`, or none where lowercasing changes
-/// the length of the text.
+/// `text` in lowercase for searching. A letter whose lowercase has another length stays as it is,
+/// so that positions are the same in both.
+pub fn search_text(text: &str) -> String {
+    text.chars()
+        .map(|letter| {
+            let mut lower = letter.to_lowercase();
+            match lower.next() {
+                Some(first) if lower.len() == 0 && first.len_utf8() == letter.len_utf8() => first,
+                _ => letter,
+            }
+        })
+        .collect()
+}
+
+/// The byte ranges of case-insensitive matches of `query`, itself from `search_text`.
 pub fn find_matches(text: &str, query: &str) -> Vec<Range<usize>> {
     if query.is_empty() {
         return Vec::new();
     }
-    let lower = text.to_lowercase();
-    if lower.len() != text.len() {
-        return Vec::new();
-    }
-    lower
+    search_text(text)
         .match_indices(query)
         .map(|(at, found)| at..at + found.len())
-        .filter(|range| text.is_char_boundary(range.start) && text.is_char_boundary(range.end))
         .collect()
 }
 
@@ -297,5 +305,7 @@ mod tests {
         assert_eq!(at("- item"), Class::Marker);
         assert_eq!(at("Some"), Class::Text);
         assert_eq!(find_matches("Aa bA", "a"), [0..1, 1..2, 4..5]);
+        // The lowercase of İ is longer.
+        assert_eq!(find_matches("İzmir ÄA", "äa"), [7..10]);
     }
 }

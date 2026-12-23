@@ -6,6 +6,7 @@ use egui::{
     RichText, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 
+use super::editor::search_text;
 use super::frontmatter::{Cell as FrontmatterCell, Frontmatter};
 use super::links::Target;
 use super::parse::{Align as ColumnAlign, Block, Document, Inline, Section, Style};
@@ -102,11 +103,7 @@ fn count_matches(text: &str, query: &str) -> usize {
     if query.is_empty() {
         return 0;
     }
-    let lower = text.to_lowercase();
-    if lower.len() != text.len() {
-        return 0;
-    }
-    lower.matches(query).count()
+    search_text(text).matches(query).count()
 }
 
 fn inline_matches(inlines: &[Inline], query: &str) -> usize {
@@ -163,18 +160,11 @@ impl Marker<'_> {
             job.append(text, 0.0, format);
             return;
         };
-        let lower = text.to_lowercase();
-        if lower.len() != text.len() {
-            job.append(text, 0.0, format);
-            return;
-        }
+        let lower = search_text(text);
         let mut start = 0;
         while let Some(found) = lower[start..].find(find.query) {
             let at = start + found;
             let end = at + find.query.len();
-            if !text.is_char_boundary(at) || !text.is_char_boundary(end) {
-                break;
-            }
             job.append(&text[start..at], 0.0, format.clone());
             let current = self.next == find.current;
             job.append(
