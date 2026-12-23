@@ -304,49 +304,48 @@ impl Reader {
         let mut top_section = 0;
         area.show_viewport(ui, |ui, viewport| {
             ui.style_mut().interaction.selectable_labels = true;
-            Frame::new()
-                .inner_margin(Margin {
-                    left: margin as i8,
-                    right: margin as i8,
-                    top: 32,
-                    bottom: 48,
-                })
-                .show(ui, |ui| {
-                    ui.set_width(column);
-                    ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-                    let origin = ui.cursor().top();
-                    if let Some(frontmatter) = &doc.frontmatter {
-                        show_frontmatter(ui, frontmatter);
-                        ui.add_space(PARAGRAPH_GAP);
+            let prose = Rect::from_min_size(
+                ui.cursor().min + vec2(margin, 0.0),
+                vec2(column, f32::INFINITY),
+            );
+            ui.scope_builder(UiBuilder::new().max_rect(prose), |ui| {
+                ui.set_width(column);
+                ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+                ui.add_space(32.0);
+                let origin = ui.cursor().top();
+                if let Some(frontmatter) = &doc.frontmatter {
+                    show_frontmatter(ui, frontmatter);
+                    ui.add_space(PARAGRAPH_GAP);
+                }
+                let mut marker = Marker { find, next: 0 };
+                for (index, Section { block, .. }) in doc.sections.iter().enumerate() {
+                    let top = ui.cursor().top() - origin;
+                    tops.push(top);
+                    let skip = measured
+                        && (top + self.heights[index] < viewport.top() - OVERSCAN
+                            || top > viewport.bottom() + OVERSCAN);
+                    if top <= viewport.top() + 1.0 {
+                        top_section = index;
                     }
-                    let mut marker = Marker { find, next: 0 };
-                    for (index, Section { block, .. }) in doc.sections.iter().enumerate() {
-                        let top = ui.cursor().top() - origin;
-                        tops.push(top);
-                        let skip = measured
-                            && (top + self.heights[index] < viewport.top() - OVERSCAN
-                                || top > viewport.bottom() + OVERSCAN);
-                        if top <= viewport.top() + 1.0 {
-                            top_section = index;
-                        }
-                        if skip {
-                            ui.add_space(self.heights[index]);
-                            marker.skip(matches.get(index).copied().unwrap_or(0));
-                            heights.push(self.heights[index]);
-                            continue;
-                        }
-                        let first = index == 0 && doc.frontmatter.is_none();
-                        let start = ui.cursor().top();
-                        let mut context = Context {
-                            visuals,
-                            marker: &mut marker,
-                            links: &doc.links,
-                            action: &mut action,
-                        };
-                        show_block(ui, block, &mut context, first, 0);
-                        heights.push(ui.cursor().top() - start);
+                    if skip {
+                        ui.add_space(self.heights[index]);
+                        marker.skip(matches.get(index).copied().unwrap_or(0));
+                        heights.push(self.heights[index]);
+                        continue;
                     }
-                });
+                    let first = index == 0 && doc.frontmatter.is_none();
+                    let start = ui.cursor().top();
+                    let mut context = Context {
+                        visuals,
+                        marker: &mut marker,
+                        links: &doc.links,
+                        action: &mut action,
+                    };
+                    show_block(ui, block, &mut context, first, 0);
+                    heights.push(ui.cursor().top() - start);
+                }
+                ui.add_space(48.0);
+            });
         });
         self.tops = tops;
         self.heights = heights;
